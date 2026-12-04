@@ -67,7 +67,7 @@ export default async function OverviewPage() {
         <Notice
           tone="error"
           title={`${urgentReports.length} report(s) of fraud or a home that is not real`}>
-          Someone asked to pay outside E Space has lost their escrow protection entirely.{' '}
+          Someone asked to pay outside E-Space has lost their escrow protection entirely.{' '}
           <Link href="/reports">Read them</Link>.
         </Notice>
       ) : null}

@@ -14,17 +14,31 @@ import 'server-only';
  */
 
 const URL_BASE = process.env.SUPABASE_URL ?? '';
+// Server-only: never NEXT_PUBLIC_*, never sent to the browser.
 const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY ?? '';
-const ANON_KEY = process.env.SUPABASE_ANON_KEY ?? '';
 
 export const hasServiceRole = Boolean(SERVICE_KEY);
 
+/**
+ * The service-role key only. There is deliberately no fallback to the public
+ * (anon) key any more: on that key the private buckets and most tables are
+ * closed, so the console used to load half-empty and look "working". Now a
+ * missing key is a loud configuration error instead of a quiet partial view.
+ */
 function key() {
-  return SERVICE_KEY || ANON_KEY;
+  return SERVICE_KEY;
 }
 
 export function supabaseConfigured() {
-  return Boolean(URL_BASE && key());
+  return Boolean(URL_BASE && SERVICE_KEY);
+}
+
+/** Which deployment this is, for the badge in the sidebar. */
+export function environmentName(): 'Production' | 'Staging' | 'Local' {
+  const env = process.env.VERCEL_ENV ?? process.env.APP_ENV ?? '';
+  if (env === 'production') return 'Production';
+  if (env === 'preview' || env === 'staging') return 'Staging';
+  return 'Local';
 }
 
 type QueryOptions = {
@@ -50,7 +64,7 @@ export async function sb<T = Record<string, unknown>>(
   { query = '', method = 'GET', body, returning, count }: QueryOptions = {}
 ): Promise<QueryResult<T>> {
   if (!supabaseConfigured()) {
-    return { rows: [], total: null, error: 'Supabase is not configured. Set SUPABASE_URL and a key.' };
+    return { rows: [], total: null, error: 'The console has no service key. Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY (server-only) in the deployment.' };
   }
 
   const headers: Record<string, string> = {
@@ -101,4 +115,25 @@ export async function sb<T = Record<string, unknown>>(
 export async function countRows(table: string, query = ''): Promise<number> {
   const result = await sb(table, { query: `select=id&limit=1${query ? `&${query}` : ''}`, count: true });
   return result.total ?? result.rows.length;
+}
+
+/**
+ * Calls a Postgres function (RPC) with the service role, server-side only.
+ * Returns the JSON result or an error string, never throwing into the page.
+ */
+export async function rpc<T = unknown>(fn: string, args: Record<string, unknown>): Promise<{ data: T | null; error: string | null }> {
+  if (!supabaseConfigured()) return { data: null, error: 'Supabase is not configured.' };
+  try {
+    const response = await fetch(`${URL_BASE}/rest/v1/rpc/${fn}`, {
+      method: 'POST',
+      headers: { apikey: key(), Authorization: `Bearer ${key()}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(args),
+      cache: 'no-store',
+    });
+    const text = await response.text();
+    if (!response.ok) return { data: null, error: `${response.status}: ${text.slice(0, 300)}` };
+    return { data: text ? (JSON.parse(text) as T) : null, error: null };
+  } catch (error) {
+    return { data: null, error: error instanceof Error ? error.message : 'Request failed' };
+  }
 }

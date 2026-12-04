@@ -213,7 +213,7 @@ export default async function MarketingPage() {
         <div>
           <label className="label" htmlFor="body">Message</label>
           <textarea id="body" name="body" className="input" rows={4}
-            placeholder="Three new studios in Westlands from KES 28,000. See them on E Space." required />
+            placeholder="Three new studios in Westlands from KES 28,000. See them on E-Space." required />
           <div className="dim" style={{ fontSize: 12, marginTop: 6, lineHeight: 1.6 }}>
             <strong>&ldquo;{withOptOut('…')}&rdquo;</strong> is appended automatically — it is not optional.
             <br />

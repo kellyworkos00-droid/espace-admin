@@ -1,3 +1,5 @@
+import { reasonFrom, recordDecision } from '@/lib/moderation';
+import { ReasonSelect } from '@/components/reason-select';
 import { revalidatePath } from 'next/cache';
 
 import { DataTable } from '@/components/data-table';
@@ -41,7 +43,7 @@ const REASON_LABELS: Record<string, string> = {
  *
  * The app's report button used to open an alert and offer the support screen.
  * Nothing was recorded, so a home reported by eleven people looked exactly
- * like one reported by nobody, and clause 6 of the Terms -- which lets E Space
+ * like one reported by nobody, and clause 6 of the Terms -- which lets E-Space
  * withhold release on "a credible report" -- described a judgement nobody was
  * equipped to make.
  *
@@ -89,7 +91,11 @@ export default async function ReportsPage({
 
     const id = String(formData.get('id') ?? '');
     const next = String(formData.get('next') ?? '');
-    if (!id || !next) return;
+    const reason = reasonFrom(formData);
+    if (!id || !next || (next !== 'open' && !reason)) return;
+    if (reason) {
+      await recordDecision({ subjectType: 'report', subjectId: id, decision: next === 'dismissed' ? 'no_action' : next === 'actioned' ? 'removed' : 'restored', code: reason.code, notes: reason.notes });
+    }
 
     await sb('listing_reports', {
       query: `id=eq.${id}`,
@@ -115,7 +121,9 @@ export default async function ReportsPage({
     'use server';
 
     const listingId = String(formData.get('listingId') ?? '');
-    if (!listingId) return;
+    const reason = reasonFrom(formData);
+    if (!listingId || !reason) return;
+    await recordDecision({ subjectType: 'listing', subjectId: listingId, decision: 'paused', code: reason.code, notes: reason.notes });
 
     await sb('listings', {
       query: `id=eq.${listingId}`,
@@ -169,7 +177,7 @@ export default async function ReportsPage({
 
       {urgent.length > 0 ? (
         <Notice tone="error" title={`${urgent.length} report(s) about fraud or a home that is not real`}>
-          Someone asked to pay outside E Space has lost their escrow protection entirely, and a
+          Someone asked to pay outside E-Space has lost their escrow protection entirely, and a
           listing that does not exist is taking money for nothing. Read these before anything else —
           clause 6 lets us withhold release on a credible report, and this is what credible looks
           like.
@@ -260,7 +268,8 @@ export default async function ReportsPage({
                 {row.status === 'open' || row.status === 'reviewing' ? (
                   <div className="btn-row">
                     {listing && !listing.is_paused ? (
-                      <form action={pauseListing}>
+                      <form action={pauseListing} className="btn-row">
+                        <ReasonSelect compact />
                         <input type="hidden" name="listingId" value={row.listing_id ?? ''} />
                         <button className="btn danger small" type="submit">
                           Pause listing
@@ -268,7 +277,8 @@ export default async function ReportsPage({
                       </form>
                     ) : null}
 
-                    <form action={setStatus}>
+                    <form action={setStatus} className="btn-row">
+                      <ReasonSelect compact />
                       <input type="hidden" name="id" value={row.id} />
                       <input type="hidden" name="next" value="actioned" />
                       <button className="btn primary small" type="submit">
@@ -276,7 +286,8 @@ export default async function ReportsPage({
                       </button>
                     </form>
 
-                    <form action={setStatus}>
+                    <form action={setStatus} className="btn-row">
+                      <ReasonSelect compact />
                       <input type="hidden" name="id" value={row.id} />
                       <input type="hidden" name="next" value="dismissed" />
                       <button className="btn ghost small" type="submit">

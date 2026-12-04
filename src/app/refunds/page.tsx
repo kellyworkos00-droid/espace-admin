@@ -67,10 +67,18 @@ export default async function RefundsPage() {
   const queued = bookings.rows
     .filter((row) => row.refund_status === 'pending')
     .sort((a, b) => (a.cancelled_at ?? a.created_at).localeCompare(b.cancelled_at ?? b.created_at));
-  const queuedKes = queued.reduce((total, row) => total + Number(row.refund_amount_kes ?? row.amount_kes ?? 0), 0);
+  const queuedKes = queued.reduce((total, row) => total + Number(row.refund_cash_kes ?? row.refund_amount_kes ?? row.amount_kes ?? 0), 0);
 
+  /**
+   * Mark refunded = a person has sent the money from eConfirm. This records
+   * it in the ledger from the booking's fee snapshot (settle_cancelled_booking,
+   * idempotent): the guest's share out, what the host keeps, what E-Space keeps.
+   * A row with no refund split yet (a host decline, a no-reply) is a host-side
+   * failure, so it is first recorded as a full refund, service fee included.
+   */
   async function markRefunded(formData: FormData) {
     'use server';
+    await requireAdmin();
     const id = String(formData.get('id') ?? '');
     const reason = String(formData.get('reason') ?? '');
     if (!id) return;
@@ -82,18 +90,62 @@ export default async function RefundsPage() {
       revalidatePath('/refunds');
       return;
     }
-    // Records that a person sent it, like Mark paid on Payouts. It moves no
-    // money, and it leaves payment_status alone: the escrow ledger has no
-    // refund entry yet, so the payment row keeps saying where the money was.
-    await sb('bookings', { query: `id=eq.${id}`, method: 'PATCH', body: { refund_status: 'issued' } });
+    if (formData.get('split') !== 'yes') {
+      const { rows } = await sb<{ fee_base_amount: number | null }>('bookings', { query: `id=eq.${id}&select=fee_base_amount` });
+      await sb('rpc/record_cancellation', {
+        method: 'POST',
+        body: { p_booking: id, p_cancelled_by: 'admin', p_refund_rent: Number(rows[0]?.fee_base_amount ?? 0), p_refund_service: true, p_reason: null },
+      });
+    }
+    await sb('rpc/settle_cancelled_booking', { method: 'POST', body: { p_booking: id, actor: 'admin' } });
     revalidatePath('/refunds');
   }
+
+  /**
+   * A refund request (a dispute): a person decides how much of the stay price /
+   * first month comes back, whether the service fee does (default off when the
+   * guest is at fault, on when the host is), and whether the deposit does.
+   * The host fee is reversed in proportion by the database. Recorded only; a
+   * person still sends the money and then presses Mark refunded.
+   */
+  async function decideRefund(formData: FormData) {
+    'use server';
+    await requireAdmin();
+    const id = String(formData.get('id') ?? '');
+    const rent = Math.max(0, Math.floor(Number(formData.get('rent') ?? 0)));
+    if (!id || !Number.isFinite(rent)) return;
+    await sb('rpc/record_cancellation', {
+      method: 'POST',
+      body: {
+        p_booking: id,
+        p_cancelled_by: 'admin',
+        p_refund_rent: rent,
+        p_refund_service: formData.get('service') === 'on',
+        p_refund_deposit: formData.get('deposit') === 'on',
+        p_reason: String(formData.get('note') ?? '').slice(0, 300) || null,
+      },
+    });
+    revalidatePath('/refunds');
+  }
+
+  /** A renter's own request after confirmation: needs a decision, not just sending. */
+  const isDispute = (row: (typeof queued)[number]) =>
+    row.refund_reason !== 'short_stay_deposit' &&
+    ((row.request_status !== 'declined' && row.request_status !== 'cancelled') ||
+      // An older app build cancelled after confirmation without a split: decide it.
+      (row.request_status === 'cancelled' && row.cancelled_by === 'tenant' && Boolean(row.confirmed_at)));
+  /** The pre-filled rent back: what the app quoted, less the deposit, else all of it. */
+  const suggestedRent = (row: (typeof queued)[number]) => {
+    const base = Number(row.fee_base_amount ?? 0);
+    if (row.refund_amount_kes == null) return base;
+    return Math.max(0, Math.min(base, Number(row.refund_amount_kes) - Number(row.deposit_kes ?? 0)));
+  };
 
   const whyOwed = (row: (typeof queued)[number]) => {
     if (row.refund_reason === 'short_stay_deposit') return 'Deposit charged on a BnB (BnBs take no deposit)';
     if (row.host_declined_reason === 'No reply within 24 hours') return 'Host did not reply in 24h';
     if (row.request_status === 'declined') return 'Host declined';
-    if (row.request_status === 'cancelled') return row.cancelled_by === 'host' ? 'Host cancelled' : 'Renter cancelled before confirmation';
+    if (row.request_status === 'cancelled') return row.cancelled_by === 'host' ? 'Host cancelled (all back)' : row.service_fee_refunded_amount ? 'Renter cancelled before confirmation' : 'Renter cancelled (policy; service fee kept)';
     return 'Renter asked for a refund (review first)';
   };
   const owed = refunds.reduce((total, row) => total + Number(row.amount_kes ?? 0), 0);
@@ -148,6 +200,16 @@ export default async function RefundsPage() {
                 {row.refund_amount_kes != null && row.refund_amount_kes !== row.amount_kes ? (
                   <div className="mono">of {kes(row.amount_kes)} paid</div>
                 ) : null}
+                {row.refund_cash_kes != null && row.refund_cash_kes !== row.refund_amount_kes ? (
+                  <div style={{ fontWeight: 700 }}>Send {kes(row.refund_cash_kes)} (eConfirm keeps its fee)</div>
+                ) : null}
+                {row.refund_rent_amount != null ? (
+                  <div className="mono">
+                    rent {kes(row.refund_rent_amount)} · service {kes(row.service_fee_refunded_amount ?? 0)} · deposit{' '}
+                    {kes(row.deposit_refunded_amount ?? 0)}
+                    {Number(row.host_fee_reversed_amount ?? 0) > 0 ? ` · host fee back ${kes(row.host_fee_reversed_amount)}` : ''}
+                  </div>
+                ) : null}
               </td>
               <td>{whyOwed(row)}</td>
               <td className="dim nowrap">
@@ -155,13 +217,36 @@ export default async function RefundsPage() {
                 <div className="mono">{when(row.cancelled_at ?? row.created_at)}</div>
               </td>
               <td>
-                <form action={markRefunded}>
-                  <input type="hidden" name="id" value={row.id} />
-                  <input type="hidden" name="reason" value={row.refund_reason ?? ''} />
-                  <button className="btn primary small" type="submit">
-                    Mark refunded
-                  </button>
-                </form>
+                {isDispute(row) && row.refund_rent_amount == null ? (
+                  <form action={decideRefund} style={{ display: 'grid', gap: 6, minWidth: 220 }}>
+                    <input type="hidden" name="id" value={row.id} />
+                    <label className="dim">
+                      Stay price / first month back (of {kes(row.fee_base_amount ?? 0)})
+                      <input name="rent" type="number" min={0} max={row.fee_base_amount ?? 0} defaultValue={suggestedRent(row)} />
+                    </label>
+                    <label>
+                      <input type="checkbox" name="service" /> Refund the {kes(row.service_fee_amount ?? 0)} service fee (host at fault)
+                    </label>
+                    {Number(row.deposit_kes ?? 0) > 0 ? (
+                      <label>
+                        <input type="checkbox" name="deposit" defaultChecked /> Return the {kes(row.deposit_kes)} deposit
+                      </label>
+                    ) : null}
+                    <input name="note" placeholder="Decision note" />
+                    <button className="btn small" type="submit">
+                      Record decision
+                    </button>
+                  </form>
+                ) : (
+                  <form action={markRefunded}>
+                    <input type="hidden" name="id" value={row.id} />
+                    <input type="hidden" name="reason" value={row.refund_reason ?? ''} />
+                    <input type="hidden" name="split" value={row.refund_rent_amount != null ? 'yes' : 'no'} />
+                    <button className="btn primary small" type="submit">
+                      Mark refunded
+                    </button>
+                  </form>
+                )}
               </td>
             </tr>
           );

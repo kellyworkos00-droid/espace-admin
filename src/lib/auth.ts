@@ -77,6 +77,21 @@ async function isSecureRequest() {
   return (store.get('referer') ?? '').startsWith('https://');
 }
 
+/**
+ * Re-entering the password before a money-rule change (fee rules). The
+ * session proves someone signed in at some point; this proves they are at
+ * the keyboard now.
+ */
+export function passwordMatches(password: string) {
+  if (!credentialsConfigured()) return false;
+  return safeEqual(password, adminPassword());
+}
+
+/** Who is acting, for the audit log. One shared login today, so its email. */
+export function adminActor() {
+  return adminEmail() || 'admin';
+}
+
 export async function createSession() {
   const store = await cookies();
   store.set(COOKIE, expectedToken(), {

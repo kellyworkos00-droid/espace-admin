@@ -1,3 +1,5 @@
+import { reasonFrom, recordDecision } from '@/lib/moderation';
+import { ReasonSelect } from '@/components/reason-select';
 import { revalidatePath } from 'next/cache';
 
 import { IconSearch } from '@/components/icons';
@@ -87,7 +89,9 @@ export default async function AccountsPage({
     'use server';
     const id = String(formData.get('id') ?? '');
     const next = String(formData.get('next') ?? '') === 'true';
-    if (!id) return;
+    const reason = reasonFrom(formData);
+    if (!id || !reason) return;
+    await recordDecision({ subjectType: 'user', subjectId: id, decision: next ? 'approved' : 'rejected', code: reason.code, notes: reason.notes });
 
     await sb('profiles', { query: `id=eq.${id}`, method: 'PATCH', body: { verified: next } });
     revalidatePath('/accounts');
@@ -268,7 +272,8 @@ export default async function AccountsPage({
                 </td>
                 <td>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-                    <form action={setVerified}>
+                    <form action={setVerified} className="btn-row">
+                      <ReasonSelect compact />
                       <input type="hidden" name="id" value={row.id} />
                       <input type="hidden" name="next" value={String(!row.verified)} />
                       <button

@@ -2,7 +2,7 @@ import { ReactNode } from 'react';
 
 import { Nav } from './nav';
 import { ThemeToggle } from './theme-toggle';
-import { hasServiceRole } from '@/lib/supabase';
+import { environmentName, hasServiceRole } from '@/lib/supabase';
 
 /**
  * Console shell.
@@ -36,9 +36,9 @@ export function Shell({
             aria-label because a masked span has no accessible content of its
             own -- to a screen reader it is an empty box otherwise. */}
         <div className="brand">
-          <span className="brand-mark" role="img" aria-label="E Space" />
+          <span className="brand-mark" role="img" aria-label="E-Space" />
           <span className="brand-name">
-            e space
+            E-Space
             <small>OPERATIONS</small>
           </span>
         </div>
@@ -50,10 +50,16 @@ export function Shell({
               discovered per page. Green is not decoration here: it is the
               difference between an empty table meaning "nothing happened" and
               meaning "you cannot see it". */}
-          <div className={hasServiceRole ? 'keystate is-ok' : 'keystate is-limited'}>
+          <div className={`keystate env-${environmentName().toLowerCase()}`}>
             <span className="keystate-dot" />
-            {hasServiceRole ? 'Full read access' : 'Limited: public key'}
+            {environmentName()}
           </div>
+          {hasServiceRole ? null : (
+            <div className="keystate is-missing" role="alert">
+              <span className="keystate-dot" />
+              Service key missing
+            </div>
+          )}
 
           <ThemeToggle />
           <form action="/api/logout" method="post">

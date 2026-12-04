@@ -14,6 +14,9 @@ export type PayoutRow = {
   destination_phone?: string | null;
   destination_name?: string | null;
   failure_reason?: string | null;
+  /** Set when a payout was reviewed and closed with a written reason (e.g. owner test withdrawals). */
+  reconciled_at?: string | null;
+  reconciled_reason?: string | null;
 };
 
 export type PaymentRow = {
@@ -31,7 +34,7 @@ export type PaymentRow = {
 };
 
 export type BookingRow = {
-  /** What E Space earns on this booking, priced when the booking was made. */
+  /** What E-Space earns on this booking, priced when the booking was made. */
   commission_kes?: number | null;
   /** The rate that produced it, kept so an old figure can still be explained. */
   commission_rate?: number | null;
@@ -60,6 +63,24 @@ export type BookingRow = {
   cancelled_by?: 'tenant' | 'host' | null;
   cancelled_at?: string | null;
   host_declined_reason?: string | null;
+  /** The fee snapshot, written once when the booking is made (compute_fees). */
+  fee_rule_id?: number | null;
+  host_fee_bps?: number | null;
+  guest_fee_bps?: number | null;
+  fee_base_amount?: number | null;
+  service_fee_amount?: number | null;
+  host_fee_amount?: number | null;
+  host_payout_amount?: number | null;
+  platform_revenue_amount?: number | null;
+  /** What record_cancellation decided. Null until then. */
+  refund_rent_amount?: number | null;
+  service_fee_refunded_amount?: number | null;
+  host_fee_reversed_amount?: number | null;
+  deposit_refunded_amount?: number | null;
+  refund_settled_at?: string | null;
+  /** What is actually sent: the refund, less eConfirm's fee (it keeps it on every refund). */
+  refund_cash_kes?: number | null;
+  confirmed_at?: string | null;
 };
 
 export type ListingRow = {
@@ -93,6 +114,8 @@ export type ProfileRow = {
   payout_phone?: string | null;
   payout_name?: string | null;
   profile_image_uri?: string | null;
+  is_internal?: boolean | null;
+  id_status?: string | null;
 };
 
 export type VerificationRow = {
@@ -294,7 +317,7 @@ export type ReportRow = {
  *
  * The app's report button used to open an alert and offer the support screen;
  * nothing was written down, so a home reported by eleven people looked exactly
- * like one reported by nobody. Clause 6 of the Terms lets E Space withhold
+ * like one reported by nobody. Clause 6 of the Terms lets E-Space withhold
  * release on "a credible report of fraud, an unsafe space, or a listing that
  * does not exist" -- a judgement that needs the reports in front of somebody.
  */
@@ -379,4 +402,37 @@ export async function getOverview() {
     },
     error: payouts.error ?? payments.error ?? bookings.error ?? listings.error ?? profiles.error,
   };
+}
+
+export type IdVerificationRow = {
+  id: string;
+  user_id: string;
+  id_type: string;
+  status: 'in_progress' | 'uploading' | 'submitted' | 'verified' | 'rejected';
+  full_name: string | null;
+  id_number: string | null;
+  bucket: string;
+  front_path: string | null;
+  back_path: string | null;
+  selfie_path: string | null;
+  selfie_path_2: string | null;
+  ocr_name: string | null;
+  ocr_number: string | null;
+  attempt: number;
+  client_quality: Record<string, unknown> | null;
+  duplicate_of: string[] | null;
+  submitted_at: string | null;
+  decided_by: string | null;
+  decided_at: string | null;
+  reject_reason_code: string | null;
+  note: string | null;
+  source: string;
+  created_at: string;
+};
+
+/** The ID-check queue (manual review). Submitted ones oldest first; the rest newest. */
+export async function getIdVerifications(status = 'submitted') {
+  const filter = status && status !== 'all' ? `&status=eq.${status}` : '';
+  const order = status === 'submitted' ? 'submitted_at.asc.nullslast' : 'created_at.desc';
+  return sb<IdVerificationRow>('id_verifications', { query: `select=*&order=${order}&limit=200${filter}` });
 }

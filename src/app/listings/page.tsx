@@ -1,3 +1,5 @@
+import { reasonFrom, recordDecision } from '@/lib/moderation';
+import { ReasonSelect } from '@/components/reason-select';
 import { revalidatePath } from 'next/cache';
 
 import { DataTable } from '@/components/data-table';
@@ -68,7 +70,9 @@ export default async function ListingsPage() {
 
     const listingId = String(formData.get('listingId') ?? '');
     const paused = String(formData.get('paused') ?? '') === 'true';
-    if (!listingId) return;
+    const reason = reasonFrom(formData);
+    if (!listingId || !reason) return;
+    await recordDecision({ subjectType: 'listing', subjectId: listingId, decision: paused ? 'restored' : 'paused', code: reason.code, notes: reason.notes });
 
     await sb('listings', {
       query: `id=eq.${listingId}`,
@@ -89,7 +93,9 @@ export default async function ListingsPage() {
 
     const listingId = String(formData.get('listingId') ?? '');
     const on = String(formData.get('photosVerified') ?? '') === 'true';
-    if (!listingId) return;
+    const reason = reasonFrom(formData);
+    if (!listingId || !reason) return;
+    await recordDecision({ subjectType: 'photo', subjectId: listingId, decision: on ? 'rejected' : 'approved', code: reason.code, notes: reason.notes });
 
     await sb('listings', {
       query: `id=eq.${listingId}`,
@@ -105,7 +111,9 @@ export default async function ListingsPage() {
 
     const listingId = String(formData.get('listingId') ?? '');
     const verified = String(formData.get('verified') ?? '') === 'true';
-    if (!listingId) return;
+    const reason = reasonFrom(formData);
+    if (!listingId || !reason) return;
+    await recordDecision({ subjectType: 'listing', subjectId: listingId, decision: verified ? 'rejected' : 'approved', code: reason.code, notes: reason.notes });
 
     await sb('listings', {
       query: `id=eq.${listingId}`,
@@ -230,21 +238,24 @@ export default async function ListingsPage() {
                 </td>
                 <td>
                   <div className="btn-row">
-                    <form action={togglePause}>
+                    <form action={togglePause} className="btn-row">
+                      <ReasonSelect compact />
                       <input type="hidden" name="listingId" value={row.id} />
                       <input type="hidden" name="paused" value={String(Boolean(row.is_paused))} />
                       <button className="btn ghost small" type="submit">
                         {row.is_paused ? 'Unpause' : 'Pause'}
                       </button>
                     </form>
-                    <form action={setVerified}>
+                    <form action={setVerified} className="btn-row">
+                      <ReasonSelect compact />
                       <input type="hidden" name="listingId" value={row.id} />
                       <input type="hidden" name="verified" value={String(Boolean(row.verified))} />
                       <button className="btn ghost small" type="submit">
                         {row.verified ? 'Unverify' : 'Verify'}
                       </button>
                     </form>
-                    <form action={setPhotosVerified}>
+                    <form action={setPhotosVerified} className="btn-row">
+                      <ReasonSelect compact />
                       <input type="hidden" name="listingId" value={row.id} />
                       <input type="hidden" name="photosVerified" value={String(Boolean(row.photos_verified_at))} />
                       <button className="btn ghost small" type="submit">

@@ -10,6 +10,10 @@ import type { NextConfig } from 'next';
  */
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // A check build can go to its own folder (NEXT_DIST_DIR) so it never
+  // overwrites the .next a running dev server is serving from. Vercel leaves
+  // it unset and builds to .next as usual.
+  ...(process.env.NEXT_DIST_DIR ? { distDir: process.env.NEXT_DIST_DIR } : {}),
 
   async headers() {
     return [

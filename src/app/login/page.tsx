@@ -36,14 +36,14 @@ export default async function LoginPage({
         {/* The three colours here were hard-coded hexes, so this was the one
             screen that ignored the theme entirely — a white card with fixed
             dark text, in dark mode. */}
-        <span className="login-lockup" role="img" aria-label="E Space" />
+        <span className="login-lockup" role="img" aria-label="E-Space" />
 
         <h1>Operations</h1>
         <p>
           {/* It does not release escrow — that belongs to the renter, in the
               app. Claiming otherwise on the sign-in screen is the sort of
               thing somebody later repeats in a support reply. */}
-          Payouts, verification and disputes for E Space. Access is per person;
+          Payouts, verification and disputes for E-Space. Access is per person;
           do not share it.
         </p>
 

@@ -283,6 +283,11 @@ export function runHealthChecks(input: HealthInput): HealthReport {
   const claimedByHost = new Map<string, number>();
   for (const row of payouts) {
     if (row.status === 'cancelled' || row.status === 'failed' || !row.profile_id) continue;
+    // Reconciled with a written reason: reviewed and closed, not an open discrepancy.
+    if (row.reconciled_at) continue;
+    // Internal (staff) accounts are excluded from money metrics — the KES 300
+    // here was the owner's own test withdrawals, reconciled in the ledger.
+    if (profileById.get(row.profile_id)?.is_internal) continue;
     claimedByHost.set(row.profile_id, (claimedByHost.get(row.profile_id) ?? 0) + Number(row.amount_kes ?? 0));
   }
 
@@ -356,22 +361,50 @@ export function runHealthChecks(input: HealthInput): HealthReport {
     listings.map((row) => row.owner_profile_id).filter((id): id is string => Boolean(id))
   );
 
+  // Verification now gates the first WITHDRAWAL, not listing (ID spec §5).
+  const isVerified = (row: ProfileRow | undefined) => row?.id_status === 'verified' || row?.verified === true;
+
   checks.push({
-    id: 'unverified-host',
-    title: 'Unverified accounts with live homes',
-    severity: 'high',
+    id: 'withdrawal-by-unverified',
+    title: 'Withdrawal requested by an unverified account',
+    severity: 'critical',
     detail:
-      'Verification is meant to gate posting. These accounts have homes listed without it, so either the gate was bypassed or they were verified and later revoked.',
-    fix: 'Review the account and either verify it or pause its homes.',
+      'An account with no verified ID has asked to withdraw money. ID must be verified before the first payout, so this must not be paid as it is.',
+    fix: 'Open the account, ask them to verify their ID, and hold the payout until it is approved.',
+    href: '/payouts',
+    items: payouts
+      .filter((row) => row.profile_id && row.status !== 'cancelled' && row.status !== 'failed' && row.status !== 'paid')
+      .filter((row) => {
+        const p = profileById.get(row.profile_id as string);
+        return p && !p.is_internal && !isVerified(p);
+      })
+      .map((row) => {
+        const p = profileById.get(row.profile_id as string);
+        return { id: row.id, label: p?.full_name || p?.email || (row.profile_id as string).slice(0, 8), meta: `KES ${Number(row.amount_kes ?? 0).toLocaleString()} · ${row.status}` };
+      }),
+  });
+
+  const THIRTY_DAYS = 30 * 24 * 3_600_000;
+  checks.push({
+    id: 'unverified-listings-30d',
+    title: 'Listings live from unverified Spacers for over 30 days',
+    // Informational: listing without verification is allowed; only a nudge to verify.
+    severity: 'medium',
+    detail:
+      'These Spacers have had a home live for more than 30 days without verifying their ID. It is allowed, but they cannot be paid until they verify, so it is worth a reminder.',
+    fix: 'Send a reminder to verify. No action is required on the listing itself.',
     href: '/verifications',
     items: [...ownersWithListings]
       .map((id) => profileById.get(id))
-      .filter((row): row is ProfileRow => Boolean(row) && !row!.verified)
-      .map((row) => ({
-        id: row.id,
-        label: row.full_name || row.email || row.id.slice(0, 8),
-        meta: `${listings.filter((l) => l.owner_profile_id === row.id).length} home(s)`,
-      })),
+      .filter((row): row is ProfileRow => Boolean(row) && !isVerified(row))
+      .filter((row) => !row.is_internal)
+      .map((row) => {
+        const homes = listings.filter((l) => l.owner_profile_id === row.id);
+        const oldest = homes.map((l) => (l.created_at ? new Date(l.created_at).getTime() : Date.now())).sort((a, b) => a - b)[0];
+        return { row, homes: homes.length, aged: oldest != null && Date.now() - oldest > THIRTY_DAYS };
+      })
+      .filter((x) => x.aged)
+      .map((x) => ({ id: x.row.id, label: x.row.full_name || x.row.email || x.row.id.slice(0, 8), meta: `${x.homes} home(s), over 30 days` })),
   });
 
   const failing = checks

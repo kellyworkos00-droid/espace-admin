@@ -16,7 +16,7 @@ import {
   LoadError,
 } from '@/components/ui';
 import { requireAdmin } from '@/lib/auth';
-import { getPayouts, getProfiles, getVerifications, type VerificationRow } from '@/lib/queries';
+import { getIdVerifications, getPayouts, getProfiles, type IdVerificationRow } from '@/lib/queries';
 import { hasServiceRole, sb } from '@/lib/supabase';
 
 export const dynamic = 'force-dynamic';
@@ -52,23 +52,21 @@ export default async function PayoutsPage({
   const [payouts, profiles, verifications] = await Promise.all([
     getPayouts(status),
     getProfiles(),
-    getVerifications('all'),
+    getIdVerifications('all'),
   ]);
   const people = personIndex(profiles.rows);
 
   // Payouts are meant to unlock only once an ID is approved, and the app does
   // not enforce that yet, so this screen has to: who is asking, and has
   // anybody actually seen their ID?
-  const verified = new Set(profiles.rows.filter((row) => row.verified).map((row) => row.id));
-  const latestRequest = new Map<string, VerificationRow>();
-  for (const row of verifications.rows) latestRequest.set(row.profile_id, row); // oldest first, so the newest wins
-  const approvedId = new Set(
-    verifications.rows.filter((row) => row.status === 'approved').map((row) => row.profile_id)
-  );
+  // ID verification (manual review) is the source of truth: profiles.id_status,
+  // set only by a reviewer's approval in the verification room.
+  const verified = new Set(profiles.rows.filter((row) => row.id_status === 'verified').map((row) => row.id));
+  const latestRequest = new Map<string, IdVerificationRow>();
+  // getIdVerifications('all') is newest first, so the first one seen per person wins.
+  for (const row of verifications.rows) if (!latestRequest.has(row.user_id)) latestRequest.set(row.user_id, row);
   const unchecked = payouts.rows.filter(
-    (row) =>
-      (row.status === 'pending' || row.status === 'processing') &&
-      !(row.profile_id && verified.has(row.profile_id) && approvedId.has(row.profile_id))
+    (row) => (row.status === 'pending' || row.status === 'processing') && !(row.profile_id && verified.has(row.profile_id))
   );
 
   const queuedTotal = payouts.rows
@@ -274,12 +272,12 @@ function Identity({
 }: {
   profileId: string | null;
   verified: boolean;
-  request: VerificationRow | undefined;
+  request: IdVerificationRow | undefined;
 }) {
   if (!profileId) return <span className="mono">No account</span>;
-  const href = `/verifications?person=${profileId}`;
+  const href = request ? `/verifications?status=all&id=${request.id}` : '/verifications';
 
-  if (verified && request?.status === 'approved') {
+  if (verified) {
     return (
       <>
         <Badge value="ID approved" tone="green" />
@@ -289,7 +287,7 @@ function Identity({
       </>
     );
   }
-  if (request?.status === 'pending') {
+  if (request?.status === 'submitted') {
     return (
       <>
         <Badge value="ID waiting" tone="amber" />
@@ -301,7 +299,7 @@ function Identity({
   }
   return (
     <>
-      <Badge value={verified ? 'badge, no ID' : 'not verified'} tone="red" />
+      <Badge value="not verified" tone="red" />
       <div className="mono" style={{ marginTop: 4 }}>
         {request ? <a href={href}>Last ID {request.status}</a> : 'No ID sent'}
       </div>

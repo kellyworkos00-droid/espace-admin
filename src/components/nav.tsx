@@ -50,6 +50,8 @@ const GROUPS = [
     items: [
       { href: '/', label: 'Overview', Icon: IconOverview },
       { href: '/health', label: 'Health', Icon: IconHealth },
+      { href: '/data-health', label: 'Data health', Icon: IconHealth },
+      { href: '/photo-checks', label: 'Photo checks', Icon: IconListings },
       { href: '/verifications', label: 'Verifications', Icon: IconVerify },
       { href: '/payouts', label: 'Payouts', Icon: IconPayouts },
       { href: '/reports', label: 'Reports', Icon: IconReports },
@@ -68,6 +70,8 @@ const GROUPS = [
       // Sits with the marketplace rather than under Evidence: this is a report
       // on where supply comes from, not a record of what somebody said.
       { href: '/acquisition', label: 'Acquisition', Icon: IconAcquisition },
+      { href: '/listing-funnel', label: 'Listing funnel', Icon: IconAcquisition },
+      { href: '/calendar-sync', label: 'Calendar sync', Icon: IconBookings },
     ],
   },
   {
@@ -75,6 +79,9 @@ const GROUPS = [
     items: [
       { href: '/finance', label: 'Finance', Icon: IconFinance },
       { href: '/revenue', label: 'Revenue', Icon: IconRevenue },
+      { href: '/fee-rules', label: 'Fee rules', Icon: IconFinance },
+      { href: '/withdrawals', label: 'CEO withdrawal', Icon: IconPayouts },
+      { href: '/money', label: 'Disputes & refunds', Icon: IconPayouts },
     ],
   },
   {

@@ -159,7 +159,7 @@ export default async function MessagesPage() {
 
       {flaggedThreads.length > 0 ? (
         <Notice tone="warn" title={`${flaggedThreads.length} conversation(s) mention payment outside the app`}>
-          Asking a renter to pay outside E Space is prohibited under clause 10 and removes their
+          Asking a renter to pay outside E-Space is prohibited under clause 10 and removes their
           escrow protection entirely. Read the thread before acting — the same words appear in
           perfectly ordinary messages, so this is a prompt to look, not a finding.
         </Notice>

@@ -76,7 +76,7 @@ function personOf(row: FunnelRow): string {
  *
  * Two questions on one page because they are only useful together. A channel
  * that produces signups is not a channel that produces supply, and the gap
- * between those two numbers is the entire subject: at this stage E Space does
+ * between those two numbers is the entire subject: at this stage E-Space does
  * not need more people in the app, it needs more homes in the feed.
  *
  * Everything here counts distinct people, never events. A host who opened the
