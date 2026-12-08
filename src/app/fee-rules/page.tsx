@@ -4,7 +4,7 @@ import { redirect } from 'next/navigation';
 
 import { Shell } from '@/components/shell';
 import { Badge, LoadError, Metric, Notice, PageHead, SectionTitle, Table, Empty, kes, when } from '@/components/ui';
-import { adminActor, passwordMatches, requireAdmin } from '@/lib/auth';
+import { adminActor, codeMatches, requireAdmin } from '@/lib/auth';
 import { hasServiceRole, sb } from '@/lib/supabase';
 
 export const dynamic = 'force-dynamic';
@@ -20,7 +20,7 @@ export const dynamic = 'force-dynamic';
  *
  * Scheduling a change: at least 30 days ahead (Spacers are told in the app),
  * unless it is an emergency, which needs a written reason. Every change
- * needs the admin password again and is written to admin_audit_log.
+ * needs a fresh authenticator code and is written to admin_audit_log.
  */
 
 type Rule = {
@@ -57,7 +57,7 @@ function firstDay(validFrom: string) {
 }
 
 const ERRORS: Record<string, string> = {
-  password: 'That password is not right. Nothing was changed.',
+  password: 'That authenticator code is wrong or expired. Nothing was changed.',
   needs_30_days: 'A change must start at least 30 days from today, so Spacers can be told. Tick "Emergency" only if it truly cannot wait.',
   needs_reason: 'An emergency change needs a reason of at least 10 characters.',
   must_start_in_future: 'A rule can only start in the future.',
@@ -96,7 +96,7 @@ export default async function FeeRulesPage({
   async function schedule(formData: FormData) {
     'use server';
     await requireAdmin();
-    if (!passwordMatches(String(formData.get('password') ?? ''))) redirect('/fee-rules?error=password');
+    if (!(await codeMatches(String(formData.get('password') ?? '')))) redirect('/fee-rules?error=password');
     const type = String(formData.get('type') ?? '');
     const host = Math.round(Number(formData.get('host') ?? NaN) * 100);
     const guest = Math.round(Number(formData.get('guest') ?? NaN) * 100);
@@ -114,7 +114,7 @@ export default async function FeeRulesPage({
         p_from: `${day}T00:00:00+03:00`, // midnight in Kenya
         p_label: String(formData.get('label') ?? ''),
         p_notes: String(formData.get('notes') ?? ''),
-        p_actor: adminActor(),
+        p_actor: await adminActor(),
         p_emergency: formData.get('emergency') === 'on',
         p_reason: String(formData.get('reason') ?? '') || null,
         // Optional: the last day is inclusive, so the rule ends at the next midnight in Kenya.
@@ -132,10 +132,10 @@ export default async function FeeRulesPage({
   async function cancel(formData: FormData) {
     'use server';
     await requireAdmin();
-    if (!passwordMatches(String(formData.get('password') ?? ''))) redirect('/fee-rules?error=password');
+    if (!(await codeMatches(String(formData.get('password') ?? '')))) redirect('/fee-rules?error=password');
     const result = await sb('rpc/cancel_fee_rule', {
       method: 'POST',
-      body: { p_id: Number(formData.get('id')), p_actor: adminActor(), p_reason: String(formData.get('reason') ?? '') || null },
+      body: { p_id: Number(formData.get('id')), p_actor: await adminActor(), p_reason: String(formData.get('reason') ?? '') || null },
     });
     if (result.error) redirect(`/fee-rules?error=${result.error.includes('already_started') ? 'already_started' : 'failed'}`);
     revalidatePath('/fee-rules');
@@ -218,7 +218,7 @@ export default async function FeeRulesPage({
               <form action={cancel} style={{ display: 'grid', gap: 4, minWidth: 180 }}>
                 <input type="hidden" name="id" value={rule.id} />
                 <input name="reason" placeholder="Why cancel?" />
-                <input name="password" type="password" placeholder="Admin password" required autoComplete="current-password" />
+                <input name="password" inputMode="numeric" maxLength={6} placeholder="Authenticator code" required autoComplete="one-time-code" />
                 <button className="btn small" type="submit">
                   Cancel rule
                 </button>
@@ -268,7 +268,7 @@ export default async function FeeRulesPage({
           Emergency reason <input name="reason" placeholder="Required for an emergency change" />
         </label>
         <label>
-          Admin password <input name="password" type="password" required autoComplete="current-password" />
+          Authenticator code <input name="password" inputMode="numeric" maxLength={6} required autoComplete="one-time-code" />
         </label>
         <div className="dim">
           The rule in force is ended the moment this one starts; existing bookings keep their fees. A rule that has applied to a booking

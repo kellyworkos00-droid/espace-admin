@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server';
 
-import { destroySession } from '@/lib/auth';
+import { clearSession } from '@/lib/ops/auth';
 
 export async function POST(request: Request) {
-  await destroySession();
+  await clearSession();
   return NextResponse.redirect(new URL('/login', request.url), { status: 303 });
 }

@@ -67,7 +67,7 @@ export default async function CalendarSyncPage({ searchParams }: { searchParams:
     await sb('calendar_conflicts', {
       query: `id=eq.${id}`,
       method: 'PATCH',
-      body: { status: 'resolved', resolved_at: new Date().toISOString(), resolved_by: `admin:${adminActor()}`, note: String(formData.get('note') ?? '') || null },
+      body: { status: 'resolved', resolved_at: new Date().toISOString(), resolved_by: `admin:${await adminActor()}`, note: String(formData.get('note') ?? '') || null },
     });
     revalidatePath('/calendar-sync');
   }

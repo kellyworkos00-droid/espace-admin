@@ -1,92 +1,53 @@
 import { redirect } from 'next/navigation';
 
-import { createSession, credentialsConfigured, credentialsMatch, isSignedIn } from '@/lib/auth';
+import { btn } from '@/components/ops/ui';
+import { LoginFrame } from '@/components/ops/login-frame';
+import { getOps, signIn } from '@/lib/ops/auth';
 
 export const dynamic = 'force-dynamic';
 
-export default async function LoginPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ error?: string }>;
-}) {
-  if (await isSignedIn()) redirect('/');
+const REASONS: Record<string, string> = {
+  idle: 'You were signed out after 12 hours without activity.',
+  expired: 'Your session expired. Sign in again.',
+};
 
+/** Step 1 of 2: email and password (Supabase Auth). Step 2 is the authenticator code. */
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string; reason?: string; next?: string }> }) {
   const params = await searchParams;
-  const configured = credentialsConfigured();
+  if (await getOps()) redirect(params.next && params.next.startsWith('/') ? params.next : '/');
 
-  async function signIn(formData: FormData) {
+  async function submit(formData: FormData) {
     'use server';
-
     const email = String(formData.get('email') ?? '');
     const password = String(formData.get('password') ?? '');
-
-    // One message for every failure: saying which field was wrong tells an
-    // attacker whether the address is a real operator account.
-    if (!credentialsMatch(email, password)) {
-      redirect('/login?error=1');
-    }
-
-    await createSession();
-    redirect('/');
+    const next = String(formData.get('next') ?? '/');
+    const result = await signIn(email, password);
+    if (!result.ok) redirect(`/login?error=${encodeURIComponent(result.error)}`);
+    redirect(`/login/2fa?next=${encodeURIComponent(next.startsWith('/') ? next : '/')}`);
   }
 
   return (
-    <div className="login-wrap">
-      <div className="login-card">
-        {/* The three colours here were hard-coded hexes, so this was the one
-            screen that ignored the theme entirely — a white card with fixed
-            dark text, in dark mode. */}
-        <span className="login-lockup" role="img" aria-label="E-Space" />
-
-        <h1>Operations</h1>
-        <p>
-          {/* It does not release escrow — that belongs to the renter, in the
-              app. Claiming otherwise on the sign-in screen is the sort of
-              thing somebody later repeats in a support reply. */}
-          Payouts, verification and disputes for E-Space. Access is per person;
-          do not share it.
+    <LoginFrame title="Sign in to E-Space Ops" line="Email and password, then a code from your authenticator app.">
+      {params.reason && REASONS[params.reason] ? <p className="m-0 rounded-[8px] bg-amber-soft px-3 py-2 text-amber">{REASONS[params.reason]}</p> : null}
+      {params.error ? (
+        <p role="alert" className="m-0 rounded-[8px] bg-red-soft px-3 py-2 text-red">
+          {params.error}
         </p>
-
-        {!configured ? (
-          <div className="notice warn">
-            <strong>Credentials not set</strong>
-            Set <code>ADMIN_EMAIL</code> and <code>ADMIN_PASSWORD</code> in <code>.env.local</code>,
-            then restart. Sign-in stays disabled until you do.
-          </div>
-        ) : null}
-
-        {params.error ? <div className="notice error">Incorrect email or password.</div> : null}
-
-        <form action={signIn}>
-          <label className="field-label" htmlFor="email">
-            Email
-          </label>
-          <input
-            id="email"
-            name="email"
-            type="text"
-            autoComplete="username"
-            autoFocus
-            required
-            style={{ marginBottom: 14 }}
-          />
-
-          <label className="field-label" htmlFor="password">
-            Password
-          </label>
-          <input
-            id="password"
-            name="password"
-            type="password"
-            autoComplete="current-password"
-            required
-          />
-
-          <button className="btn primary" style={{ width: '100%', marginTop: 18 }} type="submit">
-            Sign in
-          </button>
-        </form>
-      </div>
-    </div>
+      ) : null}
+      <form action={submit} className="flex flex-col gap-3">
+        <input type="hidden" name="next" value={params.next ?? '/'} />
+        <label className="flex flex-col gap-1.5">
+          <span className="font-semibold">Email</span>
+          <input name="email" type="email" autoComplete="username" required className={btn.input + ' py-2.5 text-[14px]'} />
+        </label>
+        <label className="flex flex-col gap-1.5">
+          <span className="font-semibold">Password</span>
+          <input name="password" type="password" autoComplete="current-password" required className={btn.input + ' py-2.5 text-[14px]'} />
+        </label>
+        <button type="submit" className={btn.primary + ' mt-1 py-3 text-[14px]'}>
+          Continue
+        </button>
+      </form>
+    </LoginFrame>
   );
 }

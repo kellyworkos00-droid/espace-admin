@@ -15,6 +15,20 @@ const nextConfig: NextConfig = {
   // it unset and builds to .next as usual.
   ...(process.env.NEXT_DIST_DIR ? { distDir: process.env.NEXT_DIST_DIR } : {}),
 
+  // Old console URLs keep working: each one goes to the page that replaced it.
+  async redirects() {
+    return [
+      { source: '/refunds', destination: '/issues', permanent: false },
+      { source: '/money', destination: '/issues', permanent: false },
+      { source: '/revenue', destination: '/finance', permanent: false },
+      { source: '/withdrawals', destination: '/withdraw', permanent: false },
+      { source: '/accounts', destination: '/people', permanent: false },
+      { source: '/reports', destination: '/listings-review?tab=reported', permanent: false },
+      { source: '/data-health', destination: '/health', permanent: false },
+      { source: '/listing-funnel', destination: '/growth', permanent: false },
+    ];
+  },
+
   async headers() {
     return [
       {

@@ -1,0 +1,101 @@
+/* E-Space Ops: pure black design system (redesign, Dec 2026). Dark only. */
+@import 'tailwindcss';
+
+@theme {
+  --color-bg: #000000;
+  --color-card: #0b0b0b;
+  --color-raised: #141414;
+  --color-border: #1c1c1c;
+  --color-line: #2a2a2a;
+  --color-text: #f5f5f4;
+  --color-muted: #a1a1a1;
+  --color-faint: #8a8a8a;
+  --color-dim: #6b6b6b;
+  --color-green: #2bb38a;
+  --color-green-deep: #1e8f6e;
+  --color-green-dark: #1e6b55;
+  --color-green-light: #6fe0b8;
+  --color-green-pale: #7ce3c0;
+  --color-green-soft: #0e2a22;
+  --color-amber: #f5b547;
+  --color-amber-soft: #2a1f0a;
+  --color-red: #f26b5b;
+  --color-red-soft: #2a1210;
+  --color-red-line: #5a2620;
+
+  --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
+
+  --radius-card: 12px;
+  --radius-btn: 8px;
+  --radius-pill: 6px;
+}
+
+@layer base {
+  html {
+    background: #000000;
+    color-scheme: dark;
+  }
+  body.ops {
+    margin: 0;
+    background: #000000;
+    color: #f5f5f4;
+    font-family: var(--font-sans);
+    font-size: 13px;
+    -webkit-font-smoothing: antialiased;
+  }
+  .ops :focus-visible {
+    outline: 2px solid #2bb38a;
+    outline-offset: 2px;
+  }
+  .ops ::selection {
+    background: #0e2a22;
+    color: #f5f5f4;
+  }
+}
+
+@layer components {
+  .num {
+    font-variant-numeric: tabular-nums;
+  }
+  .label-caps {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+  .ops-row:hover {
+    background: #111111;
+  }
+  .ops-kbd {
+    font: inherit;
+    font-size: 11px;
+    border: 1px solid #2a2a2a;
+    border-bottom-width: 2px;
+    border-radius: 4px;
+    padding: 0 5px;
+    background: #111111;
+    color: #f5f5f4;
+  }
+}
+
+/* New Live activity items slide in; numbers count up (JS). Respect reduced motion. */
+@keyframes ops-slide-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+    background: #0e2a22;
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    background: transparent;
+  }
+}
+.ops-slide-in {
+  animation: ops-slide-in 600ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ops-slide-in {
+    animation: none;
+  }
+}
