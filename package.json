@@ -8,7 +8,10 @@
     "build": "next build",
     "start": "next start -p 3000",
     "lint": "next lint",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --disable-warning=ExperimentalWarning --import ./tests/register.mjs --test \"tests/**/*.test.ts\"",
+    "verify:fast": "npm run typecheck && npm test",
+    "verify": "npm run verify:fast && node --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/protected-contract-check.ts --skip-if-no-db"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.117.1",

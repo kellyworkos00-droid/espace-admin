@@ -15,3 +15,7 @@ next-env.d.ts
 .DS_Store
 *.tsbuildinfo
 .next-check
+
+# Claude Code guardrails: per-task unlocks and the last green verify stamp
+.claude/unlock
+.claude/.verify-stamp

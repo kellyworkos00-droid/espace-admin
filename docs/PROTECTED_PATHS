@@ -1,0 +1,57 @@
+# Protected paths: one glob per line, then "# <System>" (the name in docs/SYSTEMS.md).
+# The Claude Code hook blocks edits unless the path is in .claude/unlock with a
+# reason; CI asks for "Protected change: <System> — <why>" in the PR body.
+
+# 1. Admin sign-in and access
+src/lib/auth.ts                     # Admin sign-in and access
+src/app/login/**                    # Admin sign-in and access
+src/app/api/**                      # Admin sign-in and access
+src/lib/infobip.ts                  # Admin sign-in and access
+src/components/shell.tsx            # Admin sign-in and access
+src/components/nav.tsx              # Admin sign-in and access
+
+# 2. Data access
+src/lib/supabase.ts                 # Data access
+src/lib/queries.ts                  # Data access
+
+# 3. Money, payouts and refunds
+src/app/finance/**                  # Money, payouts and refunds
+src/app/money/**                    # Money, payouts and refunds
+src/app/payouts/**                  # Money, payouts and refunds
+src/app/withdrawals/**              # Money, payouts and refunds
+src/app/revenue/**                  # Money, payouts and refunds
+src/app/fee-rules/**                # Money, payouts and refunds
+src/app/refunds/**                  # Money, payouts and refunds
+src/lib/fee-test-metrics.ts         # Money, payouts and refunds
+
+# 4. ID verification review
+src/app/verifications/**            # ID verification review
+src/components/verify-review.tsx    # ID verification review
+src/lib/idv.ts                      # ID verification review
+
+# 5. Moderation
+src/app/listings/**                 # Listings, photos, reports and reviews
+src/app/photo-checks/**             # Listings, photos, reports and reviews
+src/app/reports/**                  # Listings, photos, reports and reviews
+src/app/reviews/**                  # Listings, photos, reports and reviews
+src/lib/moderation.ts               # Listings, photos, reports and reviews
+src/lib/claude.ts                   # Listings, photos, reports and reviews
+src/components/reason-select.tsx    # Listings, photos, reports and reviews
+
+# 7. SMS marketing
+src/app/marketing/**                # SMS marketing
+src/lib/sms.ts                      # SMS marketing
+
+# 8. Health
+src/lib/health.ts                   # Health and data checks
+
+# 9. Guardrails
+CLAUDE.md                           # Guardrails
+docs/SYSTEMS.md                     # Guardrails
+docs/PROTECTED_PATHS                # Guardrails
+.claude/settings.json               # Guardrails
+.github/workflows/verify.yml        # Guardrails
+scripts/guard-protected.*           # Guardrails
+scripts/verify-on-stop.*            # Guardrails
+scripts/protected-*.ts              # Guardrails
+tests/**                            # Guardrails

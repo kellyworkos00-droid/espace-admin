@@ -1,0 +1,90 @@
+## Guardrails for the admin console: every PR must keep what already works.
+##
+##   verify          typecheck + node:test characterization tests + the
+##                   docs/SYSTEMS.md contract check (exports still exist)
+##   protected-diff  nothing in a contract removed, and a "Protected change:"
+##                   line for every protected system the PR touches; posts a
+##                   comment listing them
+##
+## Branch protection on main should require both checks.
+
+name: Verify
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: npm run verify
+        run: npm run verify
+
+  protected-diff:
+    name: protected-diff
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check protected systems
+        id: check
+        continue-on-error: true
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: >
+          node scripts/protected-diff-check.ts
+          --base ${{ github.event.pull_request.base.sha }}
+          --head ${{ github.event.pull_request.head.sha }}
+          --report "$RUNNER_TEMP/protected-report.md"
+
+      - name: Comment on the PR
+        if: always()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const file = `${process.env.RUNNER_TEMP}/protected-report.md`;
+            if (!fs.existsSync(file)) return;
+            const body = fs.readFileSync(file, 'utf8');
+            const { owner, repo } = context.repo;
+            const issue_number = context.payload.pull_request.number;
+            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number });
+            const mine = comments.find((c) => c.body && c.body.startsWith('<!-- protected-diff-check -->'));
+            if (mine) await github.rest.issues.updateComment({ owner, repo, comment_id: mine.id, body });
+            else await github.rest.issues.createComment({ owner, repo, issue_number, body });
+
+      - name: Fail when the check failed
+        if: steps.check.outcome == 'failure'
+        run: |
+          echo "::error::Protected systems check failed. See the PR comment for what to fix."
+          exit 1

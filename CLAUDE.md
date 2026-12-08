@@ -1,3 +1,41 @@
+# E-Space: rules for every task (read before touching code)
+
+1. EXTEND, DON'T REPLACE. New features are added next to what exists. Never delete, rename or
+   rewrite a function, RPC, table, column, component or algorithm unless the task names it
+   explicitly and says "replace".
+2. BEFORE EDITING: read docs/SYSTEMS.md. List every protected system the task touches. If the
+   task doesn't name it, don't change its behaviour; build around it.
+3. PROTECTED FILES (docs/PROTECTED_PATHS) are locked by a hook. To edit one, the task must name
+   that system; add the path to .claude/unlock with a one-line reason, then remove it after.
+4. DATABASE: migrations are append-only. Never edit an old migration. Changing an RPC's
+   behaviour or signature = a new versioned RPC (get_home_feed_v2); keep the old one until no
+   released app version calls it. No DROP in the same PR as a feature.
+5. NEW BEHAVIOUR GOES BEHIND A FLAG (feature_flags table / remote config) so the old path still works.
+6. TESTS FIRST: if you touch a protected system, its characterization tests must still pass
+   unchanged. Never edit a characterization test to make it pass. If the behaviour is meant to
+   change, say so in the PR and get Zach's OK.
+7. EVERY TASK ENDS WITH `npm run verify` GREEN and a "Preserved" checklist in the proof:
+   each protected system, untouched or changed-on-purpose, plus test results.
+8. ONE BRANCH PER TASK, never commit to main, tag before you start (git tag pre-<task>).
+9. Standing facts: payments use the eConfirm escrow API (not Daraja); KES everywhere; "E-Space"
+   with the hyphen; Google Maps only; no Saved/Favourites; analytics_enabled stays OFF in prod;
+   Smile ID off, verification manual; official third-party logos only.
+
+### How these rules are wired in this repo (espace-admin)
+- The database (RPCs, tables, migrations) is owned by the e-space app repo; its
+  docs/SYSTEMS.md section 19 protects every RPC and table this console calls. A
+  database change for the console is a new migration in the app repo.
+- Remote config / flags = the `app_config` table.
+- Tests: `npm run verify` = typecheck + node:test characterization tests
+  (`tests/`) + the docs/SYSTEMS.md contract check. There is no ESLint set up here
+  yet (`next lint` would ask to install it), so lint is not part of verify.
+- `.claude/unlock` format: `<path or glob>  # <task>: <why>`. Git-ignored; empty at the end of a task.
+- PR body lines CI reads: `Protected change: <System> — <why>`, `Protected removal: <name> — <why>`.
+- Undo: revert the PR; on Vercel, Deployments > last good one > Promote to Production
+  (see the app repo's docs/ROLLBACK.md).
+
+---
+
 # E-Space: rules for Claude Code
 
 ## Repos

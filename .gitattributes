@@ -1,0 +1,2 @@
+# Hook scripts run under bash: keep LF so a CRLF checkout cannot break them.
+*.sh text eol=lf
