@@ -21,7 +21,7 @@ console calls, so a migration there cannot drop one quietly.
 
 **Protected: yes.** Only staff get in, and every action carries who did it.
 
-- **Files:** `src/lib/auth.ts`, `src/app/login/**`, `src/app/api/logout/**`, `src/app/api/phone/**` (phone PIN), `src/lib/infobip.ts`, `src/components/shell.tsx`, `src/components/nav.tsx`, `src/components/blocked-notice.tsx`.
+- **Files:** `src/lib/ops/auth.ts` (Supabase Auth + required TOTP, roles from admin_users), `src/lib/ops/session.ts` (cookies, 12 h idle, role pages), `src/middleware.ts`, `src/lib/auth.ts` (legacy bridge), `src/app/login/**`, `src/app/api/logout/**`, `src/app/api/phone/**` (phone PIN), `src/lib/infobip.ts`, `src/components/shell.tsx`, `src/components/nav.tsx`, `src/components/blocked-notice.tsx`.
 - **Rules:**
   - Every page and server action calls `requireAdmin()`.
   - `adminActor()` names the actor passed to every `admin_*` RPC.
@@ -31,7 +31,11 @@ console calls, so a migration there cannot drop one quietly.
 ```contract
 export src/lib/auth.ts requireAdmin
 export src/lib/auth.ts adminActor
-export src/lib/auth.ts isSignedIn
+export src/lib/auth.ts codeMatches
+export src/lib/ops/auth.ts requireOps
+export src/lib/ops/auth.ts getOps
+export src/lib/ops/auth.ts stepUp
+export src/lib/ops/session.ts canOpen
 export src/lib/infobip.ts normaliseMsisdn
 ```
 
