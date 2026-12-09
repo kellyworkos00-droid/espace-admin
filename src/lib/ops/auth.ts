@@ -288,7 +288,17 @@ export async function secondFactorState(): Promise<
     body: { factor_type: 'totp', friendly_name: `E-Space Ops ${new Date().toISOString().slice(0, 10)}`, issuer: 'E-Space Ops' },
   });
   if (!res.ok) throw new Error('Could not start authenticator set-up.');
-  return { kind: 'enroll', factorId: res.data.id, qr: res.data.totp.qr_code, secret: res.data.totp.secret };
+  return { kind: 'enroll', factorId: res.data.id, qr: qrDataUrl(res.data.totp.qr_code), secret: res.data.totp.secret };
+}
+
+/**
+ * Supabase returns the QR as raw SVG text after "data:image/svg+xml;utf-8,".
+ * Its "#" colours end a URL early, so the image never loaded: encode it.
+ */
+export function qrDataUrl(raw: string): string {
+  const comma = raw.indexOf(',');
+  if (!raw.startsWith('data:image/svg+xml') || comma < 0 || raw.slice(0, comma).includes('base64')) return raw;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(raw.slice(comma + 1))}`;
 }
 
 /** Challenge + verify a 6-digit code; on success the session becomes aal2. */
