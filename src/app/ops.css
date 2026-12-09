@@ -1,4 +1,8 @@
-/* E-Space Ops: pure black design system (redesign, Dec 2026). Dark only. */
+/* E-Space Ops: pure black design system (redesign, Dec 2026). Dark only.
+   The legacy console stylesheet sits in the LOWEST layer, so every Tailwind
+   utility wins over it (unlayered legacy rules such as a { color } used to). */
+@layer legacy, theme, base, components, utilities;
+@import './globals.css' layer(legacy);
 @import 'tailwindcss';
 
 @theme {
