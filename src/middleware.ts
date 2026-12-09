@@ -10,7 +10,7 @@ import { COOKIE_ACCESS, COOKIE_REFRESH, COOKIE_SEEN, decodeClaims, idleExpired }
  *   - otherwise the "last seen" clock moves to now.
  * Page-level checks (aal2, admin_users role) happen in requireOps().
  */
-const PUBLIC = [/^\/login(\/|$)/, /^\/api\/webhooks\//, /^\/forbidden$/, /^\/manifest\.webmanifest$/, /^\/sw\.js$/, /^\/icon/, /^\/favicon/];
+const PUBLIC = [/^\/login(\/|$)/, /^\/api\/webhooks\//, /^\/api\/ops\/push$/, /^\/forbidden$/, /^\/manifest\.webmanifest$/, /^\/sw\.js$/, /^\/icon/, /^\/favicon/];
 
 export async function middleware(request: NextRequest) {
   const { pathname, search } = request.nextUrl;

@@ -306,3 +306,28 @@ export async function stepUp(ops: OpsSession, code?: string): Promise<{ ok: bool
   if (ops.lastTotpAt && Date.now() - ops.lastTotpAt < STEP_UP_MS) return { ok: true };
   return { ok: false, error: 'Confirm with a fresh authenticator code first.' };
 }
+
+/**
+ * Owner adds an admin: Supabase sends an invite email (they set a password),
+ * then they must enrol an authenticator on first sign-in. Role from admin_users.
+ */
+export async function inviteAdmin(email: string, fullName: string, role: OpsRole, actor: string): Promise<{ ok: boolean; error?: string }> {
+  const clean = email.trim().toLowerCase();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(clean)) return { ok: false, error: 'Enter a valid email.' };
+  let res = await authFetch<{ id?: string; msg?: string }>('/invite', { service: true, body: { email: clean, data: { full_name: fullName } } });
+  let userId = res.data?.id;
+  if (!res.ok) {
+    const list = await authFetch<{ users: { id: string; email: string }[] }>('/admin/users?per_page=200', { service: true });
+    userId = list.data.users?.find((u) => u.email === clean)?.id;
+  }
+  if (!userId) return { ok: false, error: 'Supabase could not create the invite.' };
+  const up = await sb('admin_users', {
+    query: 'on_conflict=user_id',
+    method: 'POST',
+    body: { user_id: userId, email: clean, full_name: fullName || null, role, created_by: actor, disabled_at: null },
+  });
+  if (up.error && !/duplicate/i.test(up.error)) return { ok: false, error: up.error };
+  if (up.error) await sb('admin_users', { query: `user_id=eq.${userId}`, method: 'PATCH', body: { role, disabled_at: null, full_name: fullName || null } });
+  res = { ok: true, status: 200, data: {} };
+  return { ok: res.ok };
+}
