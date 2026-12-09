@@ -2,6 +2,7 @@ import 'server-only';
 
 import { createHash, timingSafeEqual } from 'crypto';
 import { cookies, headers } from 'next/headers';
+import QRCode from 'qrcode';
 import { redirect } from 'next/navigation';
 import { cache } from 'react';
 
@@ -283,12 +284,16 @@ export async function secondFactorState(): Promise<
   for (const f of auth.user.factors ?? []) {
     if (f.status !== 'verified') await authFetch(`/factors/${f.id}`, { method: 'DELETE', token: auth.token });
   }
-  const res = await authFetch<{ id: string; totp: { qr_code: string; secret: string } }>('/factors', {
+  const res = await authFetch<{ id: string; totp: { qr_code: string; secret: string; uri: string } }>('/factors', {
     token: auth.token,
     body: { factor_type: 'totp', friendly_name: `E-Space Ops ${new Date().toISOString().slice(0, 10)}`, issuer: 'E-Space Ops' },
   });
   if (!res.ok) throw new Error('Could not start authenticator set-up.');
-  return { kind: 'enroll', factorId: res.data.id, qr: qrDataUrl(res.data.totp.qr_code), secret: res.data.totp.secret };
+  // Draw the QR ourselves from the otpauth:// link: a PNG data URL that any browser shows.
+  const qr = res.data.totp.uri
+    ? await QRCode.toDataURL(res.data.totp.uri, { margin: 1, width: 360, errorCorrectionLevel: 'M', color: { dark: '#000000', light: '#ffffff' } })
+    : qrDataUrl(res.data.totp.qr_code);
+  return { kind: 'enroll', factorId: res.data.id, qr, secret: res.data.totp.secret };
 }
 
 /**
