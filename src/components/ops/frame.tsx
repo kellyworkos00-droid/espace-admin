@@ -1,7 +1,7 @@
 import { redirect } from 'next/navigation';
 import type { ReactNode } from 'react';
 
-import { getOps } from '@/lib/ops/auth';
+import { getOps, serviceKeyMissing } from '@/lib/ops/auth';
 import { opsCounts } from '@/lib/ops/data';
 import { initials } from '@/lib/ops/format';
 import { healthSummary } from '@/lib/ops/health-summary';
@@ -29,7 +29,14 @@ export async function OpsFrame({ children, refreshOn }: { children: ReactNode; r
           env={environmentName()}
           healthTone={health?.tone ?? 'amber'}
         />
-        <main className="flex min-w-0 flex-1 flex-col border-border md:border-l">{children}</main>
+        <main className="flex min-w-0 flex-1 flex-col border-border md:border-l">
+          {serviceKeyMissing() ? (
+            <div role="alert" className="border-b border-red-line bg-red-soft px-4 py-2.5 text-red md:px-7">
+              This deployment has no <b>SUPABASE_SERVICE_ROLE_KEY</b>, so pages can’t load their data. Add it in Vercel → espace-admin → Settings → Environment Variables (server-only, not NEXT_PUBLIC_), for Production and Preview, then redeploy.
+            </div>
+          ) : null}
+          {children}
+        </main>
       </div>
       <CommandPalette />
     </LiveProvider>

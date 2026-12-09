@@ -138,9 +138,27 @@ export const getAuthUser = cache(async (): Promise<{ user: AuthUser; token: stri
 
 type AdminRow = { user_id: string; email: string; full_name: string | null; role: OpsRole; disabled_at: string | null };
 
-async function adminRow(userId: string): Promise<AdminRow | null> {
-  const res = await sb<AdminRow>('admin_users', { query: `select=user_id,email,full_name,role,disabled_at&user_id=eq.${encodeURIComponent(userId)}&disabled_at=is.null` });
+/**
+ * The signed-in admin's own row, read with THEIR token (RLS: a user sees only
+ * their own admin_users row), so sign-in works even where the service-role key
+ * is missing. Falls back to the service role when no token is given.
+ */
+async function adminRow(userId: string, token?: string): Promise<AdminRow | null> {
+  const query = `select=user_id,email,full_name,role,disabled_at&user_id=eq.${encodeURIComponent(userId)}&disabled_at=is.null`;
+  if (token && URL_BASE && ANON) {
+    const res = await fetch(`${URL_BASE}/rest/v1/admin_users?${query}`, { headers: { apikey: ANON, Authorization: `Bearer ${token}` }, cache: 'no-store' }).catch(() => null);
+    if (res?.ok) {
+      const rows = (await res.json()) as AdminRow[];
+      return rows[0] ?? null;
+    }
+  }
+  const res = await sb<AdminRow>('admin_users', { query });
   return res.rows[0] ?? null;
+}
+
+/** True when this deployment is missing the server-only service-role key. */
+export function serviceKeyMissing() {
+  return !SERVICE;
 }
 
 /** The signed-in admin at aal2, or null. Cached per request. */
@@ -151,7 +169,7 @@ export const getOps = cache(async (): Promise<OpsSession | null> => {
   if (!auth) return null;
   const claims = decodeClaims(auth.token);
   if (claims?.aal !== 'aal2') return null;
-  const row = await adminRow(auth.user.id);
+  const row = await adminRow(auth.user.id, auth.token);
   if (!row) return null;
   const factor = auth.user.factors?.find((f) => f.factor_type === 'totp' && f.status === 'verified');
   return {
@@ -242,7 +260,7 @@ export async function signIn(email: string, password: string): Promise<SignInRes
   }
   if (!res.ok) return { ok: false, error: 'That email and password don’t match an admin account.' };
   const userId = res.data.user?.id ?? decodeClaims(res.data.access_token)?.sub ?? '';
-  const row = await adminRow(userId);
+  const row = await adminRow(userId, res.data.access_token);
   if (!row) {
     await authFetch('/logout', { method: 'POST', token: res.data.access_token }).catch(() => undefined);
     return { ok: false, error: 'This account has no access to the console. Ask the owner to add you in Settings → Team.' };
