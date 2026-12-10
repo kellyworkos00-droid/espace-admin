@@ -1,0 +1,187 @@
+import 'server-only';
+
+import { unstable_cache } from 'next/cache';
+
+import { rpc, sb } from '@/lib/supabase';
+
+/**
+ * Server-side reads for the console: one database function per page
+ * (supabase/migrations/202612090900_ops_console.sql in the app repo).
+ * KPIs are cached for 60 s; queues are read fresh (they also update live).
+ */
+
+export type Series = number[];
+export type Kpi = { value: number; prev?: number; series?: Series; bookings?: number };
+
+export type OpsToday = {
+  range_days: number;
+  from: string;
+  action: {
+    verifications: { waiting: number; oldest_at: string | null; oldest_id: string | null };
+    refund: { refund_id: string; issue_id: string | null; booking_id: string; amount_kes: number; ends_at: string | null; status: string; label: string } | null;
+    payouts: { count: number; total_kes: number };
+    withdraw: WithdrawAvailable;
+  };
+  kpis: { gmv: Kpi; net: Kpi; escrow: Kpi; moveins: Kpi };
+  revenue_series: { day: string; rentals: number; stays: number; commercial: number; net: number }[];
+  funnel: { analytics_enabled: boolean; searches: number; views: number; checkout: number; paid: number; moved_in: number; internal_only: boolean };
+  areas: { area: string; searches: number; homes: number }[];
+  money_health: { problem: string; ref: string; detail: string }[];
+};
+
+export type WithdrawAvailable = { platform_kes: number; reserved_kes: number; available_kes: number };
+
+async function call<T>(fn: string, args: Record<string, unknown> = {}): Promise<{ data: T | null; error: string | null }> {
+  return rpc<T>(fn, args);
+}
+
+export const opsToday = (days: number) =>
+  unstable_cache(async () => call<OpsToday>('ops_today', { p_days: days }), ['ops_today', String(days)], { revalidate: 60, tags: ['ops-kpis'] })();
+
+export const opsFinance = (days: number) =>
+  unstable_cache(async () => call<OpsFinance>('ops_finance', { p_days: days }), ['ops_finance', String(days)], { revalidate: 60, tags: ['ops-kpis'] })();
+
+export const opsCounts = () => call<OpsCounts>('ops_counts');
+export const opsActivity = (limit = 12) => call<ActivityItem[]>('ops_activity_feed', { p_limit: limit });
+export const opsVerificationQueue = (status: string) => call<VerificationQueue>('ops_verification_queue', { p_status: status });
+export const opsVerificationDetail = (id: string) => call<VerificationDetail>('ops_verification_detail', { p_id: id });
+export const opsListingFlags = (tab: string) => call<ListingFlags>('ops_listing_flags', { p_tab: tab });
+export const opsListingPhotos = (listing: string) => call<ListingPhoto[]>('ops_listing_photos', { p_listing: listing });
+export const opsIssueList = (tab: string) => call<IssueList>('ops_issue_list', { p_tab: tab });
+export const opsIssueDetail = (refund: string | null, issue: string | null) => call<IssueDetail>('ops_issue_detail', { p_refund: refund, p_issue: issue });
+export const opsLedger = (q: string | null, limit: number, offset: number) => call<LedgerPage>('ops_ledger', { p_q: q, p_limit: limit, p_offset: offset });
+export const opsLedgerTxn = (txn: string) => call<LedgerTxn>('ops_ledger_txn', { p_txn: txn });
+export const opsPayoutQueue = (tab: string) => call<PayoutQueue>('ops_payout_queue', { p_tab: tab });
+export const opsPayoutDetail = (source: string, id: string) => call<Record<string, unknown>>('ops_payout_detail', { p_source: source, p_id: id });
+export const opsSearch = (q: string) => call<SearchResult>('ops_search', { p_q: q, p_limit: 6 });
+export const opsWithdrawAvailable = () => call<WithdrawAvailable>('ops_withdraw_available');
+
+/** Every console write goes through here or an RPC that writes admin_audit_log itself. */
+export async function audit(actor: string, action: string, detail: Record<string, unknown>) {
+  await sb('admin_audit_log', { method: 'POST', body: { actor, action, detail } });
+}
+
+export type OpsCounts = {
+  verifications: number;
+  verifications_oldest_at: string | null;
+  listings_review: number;
+  issues: number;
+  support: number;
+  payouts: number;
+};
+
+export type ActivityItem = { kind: 'payment' | 'listing' | 'verification' | 'payout'; at: string; amount_kes: number | null; text: string; ref: string };
+
+export type VerificationQueue = {
+  counts: { submitted: number; verified: number; rejected: number };
+  avg_review_seconds: number | null;
+  rows: { id: string; user_id: string; name: string | null; id_type: string; attempt: number; status: string; submitted_at: string | null; decided_at: string | null; role: string | null }[];
+};
+
+export type VerificationDetail = {
+  id: string;
+  user_id: string;
+  id_type: string;
+  status: string;
+  full_name: string | null;
+  ocr_name: string | null;
+  id_number_masked: string;
+  ocr_number_masked: string;
+  number_matches: boolean;
+  name_matches: boolean;
+  bucket: string;
+  front_path: string | null;
+  back_path: string | null;
+  selfie_path: string | null;
+  selfie_path_2: string | null;
+  attempt: number;
+  client_quality: Record<string, unknown> | null;
+  submitted_at: string | null;
+  source: string | null;
+  reject_reason_code: string | null;
+  profile: { name: string | null; role: string | null; joined: string | null; phone: string | null; email: string | null; is_internal: boolean | null };
+  listings: number;
+  previous: { id: string; status: string; reason: string | null; at: string | null }[];
+  duplicate: { id: string; name: string | null; status: string }[] | null;
+};
+
+export type ListingFlagRow = {
+  listing_id: string;
+  title: string;
+  kind: 'location' | 'photo' | 'duplicate' | 'reported';
+  km: number | null;
+  detail: Record<string, unknown>;
+  price_label: string;
+  owner: { id: string; name: string | null; kind: string | null };
+  quality: number | null;
+  published_at: string;
+  status: string;
+};
+export type ListingFlags = { counts: Record<'all' | 'location' | 'photo' | 'duplicate' | 'reported', number>; rows: ListingFlagRow[] };
+export type ListingPhoto = { id: number; url: string; distance_m: number | null; has_gps: boolean };
+
+export type IssueRow = {
+  key: string;
+  refund_id: string | null;
+  issue_id: string | null;
+  booking_id: string;
+  tenant: string;
+  listing: string | null;
+  reason: string | null;
+  amount_kes: number | null;
+  ends_at: string | null;
+  refund_status: string | null;
+  issue_status: string | null;
+};
+export type IssueList = { counts: Record<'window' | 'hold' | 'issues' | 'refunded', number>; rows: IssueRow[] };
+export type IssueDetail = {
+  refund: Record<string, unknown> | null;
+  issue: Record<string, unknown> | null;
+  booking: { id: string; short: string; category: string; paid_at: string | null; move_in: string | null; money_state: string | null; payment_status: string | null; total_kes: number | null; payer_phone_masked: string | null; escrow_balance: number } | null;
+  listing: { id: string; title: string; bookings: number; upheld_issues: number; photos: number; photos_near_pin: number } | null;
+  tenant: { id: string; name: string | null } | null;
+  spacer: { id: string; name: string | null; kind: string | null } | null;
+  payment_settled: boolean;
+  refund_math: Record<string, number | string | boolean> | null;
+};
+
+export type OpsFinance = {
+  range_days: number;
+  revenue: number;
+  revenue_prev: number;
+  provider_fees: number;
+  net: number;
+  net_prev: number;
+  escrow_kes: number;
+  escrow_bookings: number;
+  withdraw: WithdrawAvailable;
+  by_category: Record<string, number>;
+  daily: { day: string; net: number; fees: number }[];
+  reconciliation: { pay_ins: number; pay_ins_matched: number; payouts: number; payouts_matched: number; ledger_unbalanced: number; money_health: { problem: string; ref: string; detail: string }[]; checked_at: string };
+};
+
+export type LedgerRow = { id: number; amount: number; created_at: string; booking_id: string | null; txn_id: string; type: string; reference: string | null; provider_ref: string | null; owner_type: string; owner_id: string | null; owner_name: string | null; listing: string | null };
+export type LedgerPage = { total: number; rows: LedgerRow[] };
+export type LedgerTxn = { txn: { id: string; type: string; reference: string | null; provider_ref: string | null; created_by: string | null; created_at: string }; sum: number; lines: { account: string; owner: string | null; amount: number; booking_id: string | null }[] };
+
+export type PayoutRow = {
+  key: string;
+  source: 'withdrawal' | 'payout_request';
+  id: string;
+  amount_kes: number;
+  send_to: string | null;
+  status: string;
+  failure_reason: string | null;
+  created_at: string;
+  finished_at: string | null;
+  spacer: { id: string | null; name: string | null; kind: string | null; id_status: string | null };
+  first_payout: boolean;
+  number_age_days: number | null;
+};
+export type PayoutQueue = { counts: Record<'action' | 'processing' | 'paid' | 'failed', number>; rows: PayoutRow[] };
+
+export type SearchResult = {
+  people: { id: string; name: string | null; email: string | null; phone: string | null; role: string | null }[];
+  bookings: { id: string; short: string; listing: string; payment_status: string; created_at: string }[];
+  listings: { id: string; title: string; neighborhood: string | null; status: string }[];
+};

@@ -1,35 +1,31 @@
-import type { Metadata } from 'next';
-import './globals.css';
+import type { Metadata, Viewport } from 'next';
+import { Inter } from 'next/font/google';
+
+import './ops.css';
+
+const inter = Inter({ subsets: ['latin'], weight: ['400', '500', '600', '700'], display: 'swap', variable: '--font-inter' });
 
 export const metadata: Metadata = {
   title: 'E-Space Operations',
-  description: 'Payouts, escrow, listings and users for E-Space.',
+  description: 'Verifications, refunds, payouts, finance and listings for E-Space.',
+  manifest: '/manifest.webmanifest',
+  appleWebApp: { capable: true, title: 'E-Space Ops', statusBarStyle: 'black' },
 };
 
-/**
- * Applies the stored theme before the first paint.
- *
- * Has to run blocking in <head>: React sets the attribute only after
- * hydration, and the gap between those two moments is a full white flash on
- * every page load for anyone using dark mode.
- *
- * Wrapped in try/catch because localStorage throws outright when a browser is
- * set to block site data, and a theme preference is not worth a blank console.
- */
-const APPLY_THEME = `
-try {
-  var t = localStorage.getItem('espace-console-theme');
-  if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
-} catch (e) {}
-`;
+export const viewport: Viewport = { themeColor: '#000000', width: 'device-width', initialScale: 1 };
 
+/** Pure black, dark only. data-theme keeps the few legacy pages dark too. */
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
-      <head>
-        <script dangerouslySetInnerHTML={{ __html: APPLY_THEME }} />
-      </head>
-      <body>{children}</body>
+    <html lang="en" data-theme="dark" className={inter.variable}>
+      <body className="ops" style={{ fontFamily: 'var(--font-inter), Inter, system-ui, sans-serif' }}>
+        {children}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: "if('serviceWorker' in navigator){window.addEventListener('load',function(){navigator.serviceWorker.register('/sw.js').catch(function(){})})}",
+          }}
+        />
+      </body>
     </html>
   );
 }
