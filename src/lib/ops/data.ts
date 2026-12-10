@@ -56,6 +56,54 @@ export const opsPayoutDetail = (source: string, id: string) => call<Record<strin
 export const opsSearch = (q: string) => call<SearchResult>('ops_search', { p_q: q, p_limit: 6 });
 export const opsWithdrawAvailable = () => call<WithdrawAvailable>('ops_withdraw_available');
 
+// Fee model v2 (10% service fee, agents earn half): read-only views for Settings -> Fees,
+// Finance -> Rewards and the ledger drawer. Writes go through RPCs that audit themselves.
+export const opsFeeRulesV2 = () => call<FeeRuleV2[]>('ops_fee_rules_v2');
+export const opsRewardsReport = () => call<RewardsReport>('ops_rewards_report');
+export const opsBookingSplit = (booking: string) => call<BookingSplit>('ops_booking_split', { p_booking: booking });
+
+export type FeeRuleV2 = {
+  id: number;
+  category: 'short_stay' | 'rental' | 'commercial';
+  spacer_kind: string;
+  payer_fee_bps: number;
+  payer_fee_base: string;
+  payer_fee_cap_kes: number | null;
+  host_fee_bps: number;
+  reward_share_bps: number;
+  reward_requires_verification: boolean;
+  reward_requires_earb: boolean;
+  provider_fee_bps: number;
+  provider_fee_bearer: 'platform' | 'split' | 'payer';
+  vat_bps: number;
+  valid_from: string;
+  valid_to: string | null;
+  created_by: string | null;
+  state: 'active' | 'scheduled' | 'ended';
+  bookings: number;
+};
+
+export type RewardsReport = {
+  totals: { paid_kes: number; to_send_kes: number; pending_kes: number; expiring_soon_kes: number; expired_kes: number };
+  platform: { service_and_host_fees_kes: number; rewards_kes: number; expired_rewards_kept_kes: number; provider_fees_kes: number; net_kes: number };
+  by_agent: { agent_id: string; name: string | null; id_status: string | null; paid_kes: number; to_send_kes: number; pending_kes: number; expired_kes: number; move_ins: number }[];
+  by_month: { month: string; paid_kes: number; to_send_kes: number; pending_kes: number; expired_kes: number; move_ins: number }[];
+  to_send: { id: string; agent_id: string; name: string | null; amount_kes: number; booking_id: string; since: string }[];
+};
+
+export type BookingSplit = {
+  fee_model_version: 'v1' | 'v2';
+  spacer_kind: string | null;
+  snapshot: {
+    payer_total_kes: number;
+    lines: { key: string; label: string; amount_kes: number }[];
+    split: { spacer_payout_kes: number; agent_reward_kes: number; reward_status: string; platform_gross_kes: number; provider_fee_kes: number; platform_net_kes: number; reward_in_escrow?: boolean };
+  } | null;
+  legacy: { service_fee_kes: number | null; host_fee_kes: number | null; host_payout_kes: number | null; platform_revenue_kes: number | null; deposit_kes: number | null };
+  reward: { status: string; amount_kes: number; agent_id: string; in_escrow: boolean } | null;
+  provider_cost_kes: number | null;
+};
+
 /** Every console write goes through here or an RPC that writes admin_audit_log itself. */
 export async function audit(actor: string, action: string, detail: Record<string, unknown>) {
   await sb('admin_audit_log', { method: 'POST', body: { actor, action, detail } });

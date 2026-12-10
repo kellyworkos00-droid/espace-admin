@@ -6,7 +6,7 @@ import { PageHeader } from '@/components/ops/frame';
 import { CountUp } from '@/components/ops/kpi';
 import { Card, CardTitle, ErrorNote, MoneyRow, Pill, RangeTabs, btn } from '@/components/ops/ui';
 import { requireOps } from '@/lib/ops/auth';
-import { opsFinance, opsLedger, opsLedgerTxn, type LedgerRow } from '@/lib/ops/data';
+import { opsBookingSplit, opsFinance, opsLedger, opsLedgerTxn, opsRewardsReport, type BookingSplit, type LedgerRow, type RewardsReport } from '@/lib/ops/data';
 import { change, clock, kes, signed } from '@/lib/ops/format';
 
 export const dynamic = 'force-dynamic';
@@ -25,6 +25,14 @@ const TYPE_LABEL: Record<string, [string, 'green' | 'amber' | 'grey' | 'ink']> =
   host_withdrawal: ['Spacer withdrawal', 'ink'],
   platform_withdrawal: ['CEO withdrawal', 'amber'],
   moved_to_credit: ['credit', 'grey'],
+  release_rent: ['rent released', 'ink'],
+  release_deposit: ['deposit released', 'ink'],
+  agent_reward: ['agent reward', 'green'],
+  platform_fee: ['E-Space fee', 'green'],
+  provider_fee: ['provider fee', 'amber'],
+  agent_reward_unlocked: ['reward unlocked', 'green'],
+  agent_reward_expired: ['reward expired', 'grey'],
+  agent_reward_paid: ['reward paid', 'ink'],
 };
 
 const ACCOUNT_LABEL: Record<string, string> = {
@@ -37,6 +45,7 @@ const ACCOUNT_LABEL: Record<string, string> = {
   host_withdrawing: 'Spacer withdrawing',
   provider_clearing: 'leaving to M-Pesa/bank',
   reward_pending: 'reward pending',
+  reward_payout: 'reward owed (to send)',
 };
 
 function rowLabel(r: LedgerRow) {
@@ -53,7 +62,9 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
   const range = [7, 30, 90].includes(Number(params.range)) ? Number(params.range) : 30;
   const page = Math.max(0, Number(params.page ?? 0) || 0);
   const q = (params.q ?? '').trim();
-  const [fin, ledger, txn] = await Promise.all([opsFinance(range), opsLedger(q || null, PAGE, page * PAGE), params.txn ? opsLedgerTxn(params.txn) : Promise.resolve(null)]);
+  const [fin, ledger, txn, rewards] = await Promise.all([opsFinance(range), opsLedger(q || null, PAGE, page * PAGE), params.txn ? opsLedgerTxn(params.txn) : Promise.resolve(null), opsRewardsReport()]);
+  const splitBooking = txn?.data?.lines.find((l) => l.booking_id)?.booking_id ?? null;
+  const split = splitBooking ? await opsBookingSplit(splitBooking) : null;
   const f = fin.data;
   const listHref = (extra: Record<string, string | number | undefined> = {}) => {
     const sp = new URLSearchParams();
@@ -205,6 +216,8 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
           </Card>
         </section>
 
+        {rewards.data ? <RewardsSection report={rewards.data} /> : null}
+
         <section className="overflow-hidden rounded-[12px] border border-border bg-card">
           <form className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3.5" action="/finance">
             <h2 className="m-0 text-[14px] font-semibold">Ledger · latest entries</h2>
@@ -290,8 +303,123 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
             ))}
             <MoneyRow border strong label="Sum (must be 0)" value={`${signed(txn.data.sum)} ${txn.data.sum === 0 ? '✓' : '✗'}`} tone={txn.data.sum === 0 ? 'green' : 'red'} />
           </Card>
+          {split?.data ? <SplitCard split={split.data} /> : null}
         </Drawer>
       ) : null}
     </>
+  );
+}
+
+const KES = (n: number | null | undefined) => `KES ${Math.round(n ?? 0).toLocaleString('en-KE')}`;
+
+/** Finance -> Rewards (fee model v2): paid, to send, pending (and expiring soon), expired; by agent and by month; E-Space net. */
+function RewardsSection({ report }: { report: RewardsReport }) {
+  const t = report.totals;
+  const p = report.platform;
+  return (
+    <section className="flex flex-col gap-3" aria-label="Rewards report">
+      <h2 className="m-0 text-[15px] font-semibold">Rewards</h2>
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+        {[
+          ['Paid to agents', t.paid_kes, 'In agents\' wallets or sent'],
+          ['To send by hand', t.to_send_kes, 'Unlocked or attributed; not in an escrow'],
+          ['Waiting for ID', t.pending_kes, `${KES(t.expiring_soon_kes)} expire within 14 days`],
+          ['Expired', t.expired_kes, 'Kept by E-Space after 90 days'],
+          ['E-Space net', p.net_kes, 'After rewards and provider fees'],
+        ].map(([label, value, line]) => (
+          <Card key={String(label)} className="flex flex-col gap-1 p-4">
+            <span className="text-[12px] text-muted">{label}</span>
+            <span className="num text-[20px] font-semibold">{KES(Number(value))}</span>
+            <span className="text-[12px] text-faint">{line}</span>
+          </Card>
+        ))}
+      </div>
+      <Card className="num flex flex-col gap-2 p-4">
+        <CardTitle>E-Space after rewards (v2 bookings released)</CardTitle>
+        <MoneyRow label="Service and host fees" value={KES(p.service_and_host_fees_kes)} />
+        <MoneyRow label="Agent rewards" value={`− ${KES(p.rewards_kes)}`} />
+        <MoneyRow label="Expired rewards kept" value={KES(p.expired_rewards_kept_kes)} />
+        <MoneyRow label="Provider fees (eConfirm)" value={`− ${KES(p.provider_fees_kes)}`} tone="amber" />
+        <MoneyRow border strong label="E-Space net" value={KES(p.net_kes)} tone="green" />
+      </Card>
+      <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
+        <Card className="flex flex-col gap-2 p-4">
+          <CardTitle>By agent</CardTitle>
+          <table className="num w-full border-collapse text-[13px]">
+            <thead><tr className="text-left text-faint">{['Agent', 'ID', 'Move-ins', 'Paid', 'To send', 'Waiting', 'Expired'].map((h) => <th key={h} className="border-b border-raised px-2 py-1.5 font-medium">{h}</th>)}</tr></thead>
+            <tbody>
+              {report.by_agent.map((a) => (
+                <tr key={a.agent_id}>
+                  <td className="border-b border-raised px-2 py-1.5">{a.name ?? a.agent_id.slice(0, 8)}</td>
+                  <td className="border-b border-raised px-2 py-1.5"><Pill tone={a.id_status === 'verified' ? 'green' : 'amber'}>{a.id_status === 'verified' ? 'verified' : 'not yet'}</Pill></td>
+                  <td className="border-b border-raised px-2 py-1.5">{a.move_ins}</td>
+                  <td className="border-b border-raised px-2 py-1.5">{KES(a.paid_kes)}</td>
+                  <td className="border-b border-raised px-2 py-1.5">{KES(a.to_send_kes)}</td>
+                  <td className="border-b border-raised px-2 py-1.5">{KES(a.pending_kes)}</td>
+                  <td className="border-b border-raised px-2 py-1.5">{KES(a.expired_kes)}</td>
+                </tr>
+              ))}
+              {report.by_agent.length === 0 ? <tr><td colSpan={7} className="px-2 py-6 text-center text-muted">No rewards yet. They appear when a tenant moves into an agent&rsquo;s listing.</td></tr> : null}
+            </tbody>
+          </table>
+        </Card>
+        <Card className="flex flex-col gap-2 p-4">
+          <CardTitle>By month</CardTitle>
+          <table className="num w-full border-collapse text-[13px]">
+            <thead><tr className="text-left text-faint">{['Month', 'Move-ins', 'Paid', 'To send', 'Waiting', 'Expired'].map((h) => <th key={h} className="border-b border-raised px-2 py-1.5 font-medium">{h}</th>)}</tr></thead>
+            <tbody>
+              {report.by_month.map((m) => (
+                <tr key={m.month}>
+                  <td className="border-b border-raised px-2 py-1.5">{m.month}</td>
+                  <td className="border-b border-raised px-2 py-1.5">{m.move_ins}</td>
+                  <td className="border-b border-raised px-2 py-1.5">{KES(m.paid_kes)}</td>
+                  <td className="border-b border-raised px-2 py-1.5">{KES(m.to_send_kes)}</td>
+                  <td className="border-b border-raised px-2 py-1.5">{KES(m.pending_kes)}</td>
+                  <td className="border-b border-raised px-2 py-1.5">{KES(m.expired_kes)}</td>
+                </tr>
+              ))}
+              {report.by_month.length === 0 ? <tr><td colSpan={6} className="px-2 py-6 text-center text-muted">Nothing yet.</td></tr> : null}
+            </tbody>
+          </table>
+        </Card>
+      </div>
+      {report.to_send.length > 0 ? (
+        <Card className="flex flex-col gap-2 p-4">
+          <CardTitle>To send by hand</CardTitle>
+          <p className="m-0 text-[12px] text-muted">eConfirm has no payout API: these rewards were not inside an escrow (the agent verified after checkout, or the tenant was attributed to another agent). Send by M-Pesa, then record the receipt.</p>
+          {report.to_send.map((r) => (
+            <MoneyRow key={r.id} label={`${r.name ?? r.agent_id.slice(0, 8)} · booking #${r.booking_id.slice(0, 8).toUpperCase()}`} value={KES(r.amount_kes)} />
+          ))}
+        </Card>
+      ) : null}
+    </section>
+  );
+}
+
+/** The ledger drawer: the booking's fee snapshot split (Spacer / agent / E-Space / provider). */
+function SplitCard({ split }: { split: BookingSplit }) {
+  const s = split.snapshot?.split;
+  return (
+    <Card className="num flex flex-col gap-2 p-3.5">
+      <span className="font-semibold">Booking split · {split.fee_model_version === 'v2' ? `fee model v2 · ${split.spacer_kind ?? ''}` : 'fee model v1 (old 5%)'}</span>
+      {s ? (
+        <>
+          <MoneyRow label="Tenant / guest paid" value={KES(split.snapshot!.payer_total_kes)} />
+          <MoneyRow label="Spacer" value={KES(s.spacer_payout_kes)} />
+          <MoneyRow label={`Agent reward (${split.reward?.status ?? s.reward_status})`} value={KES(s.agent_reward_kes)} tone={s.agent_reward_kes > 0 ? 'green' : undefined} />
+          <MoneyRow label="E-Space gross" value={KES(s.platform_gross_kes)} />
+          <MoneyRow label="Provider fee" value={`− ${KES(split.provider_cost_kes ?? s.provider_fee_kes)}`} tone="amber" />
+          <MoneyRow border strong label="E-Space net" value={KES(s.platform_gross_kes - (split.provider_cost_kes ?? s.provider_fee_kes))} tone="green" />
+        </>
+      ) : (
+        <>
+          <MoneyRow label="Service fee" value={KES(split.legacy.service_fee_kes)} />
+          <MoneyRow label="Host fee" value={KES(split.legacy.host_fee_kes)} />
+          <MoneyRow label="Spacer (rent)" value={KES(split.legacy.host_payout_kes)} />
+          <MoneyRow label="Deposit" value={KES(split.legacy.deposit_kes)} />
+          <MoneyRow border strong label="E-Space revenue" value={KES(split.legacy.platform_revenue_kes)} />
+        </>
+      )}
+    </Card>
   );
 }

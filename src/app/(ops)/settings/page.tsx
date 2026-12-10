@@ -6,7 +6,7 @@ import { PageHeader } from '@/components/ops/frame';
 import { PushToggle } from '@/components/ops/push-toggle';
 import { Card, CardTitle, Pill, Tabs, btn } from '@/components/ops/ui';
 import { actorOf, inviteAdmin, opsFor, requireOps, stepUp } from '@/lib/ops/auth';
-import { audit } from '@/lib/ops/data';
+import { audit, opsFeeRulesV2, type FeeRuleV2 } from '@/lib/ops/data';
 import { vapidPublicKey } from '@/lib/ops/push';
 import { age, clock } from '@/lib/ops/format';
 import type { OpsRole } from '@/lib/ops/session';
@@ -18,6 +18,7 @@ const TABS = [
   ['team', 'Team & roles'],
   ['payouts', 'Payout accounts'],
   ['money', 'Payout settings'],
+  ['fees', 'Fees'],
   ['flags', 'Flags'],
   ['legal', 'Legal'],
 ] as const;
@@ -56,6 +57,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
     sb<{ doc_key: string; version: string; title: string; published_at: string }>('legal_documents', { query: 'select=doc_key,version,title,published_at&order=published_at.desc' }),
   ]);
   const fresh = ops.lastTotpAt !== null && Date.now() - ops.lastTotpAt < 600_000;
+  const feeRules = tab === 'fees' ? await opsFeeRulesV2() : null;
 
   async function addMember(formData: FormData) {
     'use server';
@@ -124,6 +126,34 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
     redirect(backTo(formData, 'Saved and written to the audit log.'));
   }
 
+  /** Fees: never edited in place. A change is a NEW rule that starts in the future (owner, code, reason, audit). */
+  async function scheduleFeeRule(formData: FormData) {
+    'use server';
+    const o = await guard(formData);
+    const reason = String(formData.get('reason') ?? '').trim();
+    if (reason.length < 5) redirect(backTo(formData, undefined, 'Every fee change needs a reason.'));
+    const from = new Date(String(formData.get('from') ?? '') + ':00+03:00');
+    if (!(from.getTime() > Date.now())) redirect(backTo(formData, undefined, 'A new rule must start in the future.'));
+    const pct = (name: string) => Math.round(Number(formData.get(name) ?? 0) * 100);
+    const cap = String(formData.get('cap') ?? '').trim();
+    const r = await rpc<number>('ops_schedule_fee_rule_v2', {
+      p_category: String(formData.get('category')),
+      p_spacer_kind: String(formData.get('kind')),
+      p_payer_fee_bps: pct('payer'),
+      p_payer_fee_cap_kes: cap ? Math.round(Number(cap)) : null,
+      p_host_fee_bps: pct('host'),
+      p_reward_share_bps: pct('reward'),
+      p_provider_fee_bps: pct('provider'),
+      p_provider_fee_bearer: String(formData.get('bearer') ?? 'platform'),
+      p_from: from.toISOString(),
+      p_actor: actorOf(o),
+      p_reason: reason,
+    });
+    if (r.error) redirect(backTo(formData, undefined, r.error));
+    revalidatePath('/settings');
+    redirect(backTo(formData, `Rule #${r.data} scheduled and written to the audit log. Bookings before it keep their fees.`));
+  }
+
   const codeInput = (
     <>
       <input type="hidden" name="tab" value={tab} />
@@ -142,6 +172,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         <Tabs label="Settings" items={TABS.map(([k, l]) => ({ href: `/settings?tab=${k}`, label: l, active: tab === k }))} />
         {params.done ? <p className="m-0 rounded-[8px] bg-green-soft px-3 py-2 text-green-light">{params.done}</p> : null}
         {params.error ? <p role="alert" className="m-0 rounded-[8px] bg-red-soft px-3 py-2 text-red">{params.error}</p> : null}
+
+        {tab === 'fees' ? <FeesTab rules={feeRules?.data ?? []} error={feeRules?.error ?? null} action={scheduleFeeRule} codeInput={codeInput} /> : null}
 
         {tab === 'team' ? (
           <>
@@ -306,6 +338,84 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           </Card>
         ) : null}
       </div>
+    </>
+  );
+}
+
+const KIND_LABEL: Record<string, string> = { any: 'Everyone', landlord: 'Landlord', agent: 'Agent', property_manager: 'Property manager', bnb_host: 'BnB host' };
+const CAT_LABEL: Record<string, string> = { short_stay: 'BnB', rental: 'Rentals', commercial: 'Commercial' };
+const pctOf = (bps: number) => `${(bps / 100).toLocaleString('en-KE', { maximumFractionDigits: 2 })}%`;
+const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Africa/Nairobi' }) : 'open-ended');
+
+/** Settings -> Fees: the fee_rules every new booking is priced from (compute_fees_v2). Read-only; changes are new future rows. */
+function FeesTab({ rules, error, action, codeInput }: { rules: FeeRuleV2[]; error: string | null; action: (formData: FormData) => Promise<void>; codeInput: React.ReactNode }) {
+  const shown = rules.filter((r) => r.state !== 'ended');
+  return (
+    <>
+      <Card className="flex flex-col gap-3 p-4">
+        <CardTitle>Fee rules in force and scheduled</CardTitle>
+        <p className="m-0 text-[13px] text-muted">
+          Read-only. Each booking keeps the rule it was made under. Agents and property managers who are ID-verified receive the reward share of the service fee; landlords receive none.
+        </p>
+        {error ? <p className="m-0 text-red">{error}</p> : null}
+        <div className="overflow-x-auto">
+          <table className="num w-full border-collapse text-[13px]">
+            <thead>
+              <tr className="text-left text-faint">
+                {['#', 'Type', 'Spacer', 'Guest / tenant fee', 'Cap', 'Host fee', 'Reward share', 'Provider', 'From', 'To', 'State', 'Bookings'].map((h) => (
+                  <th key={h} className="border-b border-raised px-2 py-2 font-medium">{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((r) => (
+                <tr key={r.id}>
+                  <td className="border-b border-raised px-2 py-2 text-muted">{r.id}</td>
+                  <td className="border-b border-raised px-2 py-2">{CAT_LABEL[r.category] ?? r.category}</td>
+                  <td className="border-b border-raised px-2 py-2">{KIND_LABEL[r.spacer_kind] ?? r.spacer_kind}</td>
+                  <td className="border-b border-raised px-2 py-2">{pctOf(r.payer_fee_bps)} of {r.payer_fee_base === 'nights_total' ? 'nights' : "1st month's rent"}</td>
+                  <td className="border-b border-raised px-2 py-2">{r.payer_fee_cap_kes ? `KES ${r.payer_fee_cap_kes.toLocaleString('en-KE')}` : '–'}</td>
+                  <td className="border-b border-raised px-2 py-2">{pctOf(r.host_fee_bps)}</td>
+                  <td className="border-b border-raised px-2 py-2">{r.reward_share_bps ? pctOf(r.reward_share_bps) : '–'}</td>
+                  <td className="border-b border-raised px-2 py-2">{pctOf(r.provider_fee_bps)} · {r.provider_fee_bearer}</td>
+                  <td className="border-b border-raised px-2 py-2">{day(r.valid_from)}</td>
+                  <td className="border-b border-raised px-2 py-2">{day(r.valid_to)}</td>
+                  <td className="border-b border-raised px-2 py-2"><Pill tone={r.state === 'active' ? 'green' : 'amber'}>{r.state}</Pill></td>
+                  <td className="border-b border-raised px-2 py-2 text-right">{r.bookings}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+
+      <Card className="flex flex-col gap-3 p-4">
+        <CardTitle>Schedule a change (owner)</CardTitle>
+        <p className="m-0 text-[13px] text-muted">Creates a new rule that starts at the time you pick. The current rule ends at that moment. Nothing is edited in place.</p>
+        <form action={action} className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          <label className="flex flex-col gap-1 text-[12px] text-muted">Type
+            <select name="category" className={btn.input} defaultValue="rental">
+              <option value="rental">Rentals</option><option value="commercial">Commercial</option><option value="short_stay">BnB</option>
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-[12px] text-muted">Spacer
+            <select name="kind" className={btn.input} defaultValue="agent">
+              <option value="agent">Agent</option><option value="property_manager">Property manager</option><option value="landlord">Landlord</option><option value="bnb_host">BnB host</option><option value="any">Everyone</option>
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-[12px] text-muted">Guest / tenant fee %<input name="payer" type="number" step="0.01" min="0" max="50" defaultValue="10" className={btn.input} required /></label>
+          <label className="flex flex-col gap-1 text-[12px] text-muted">Cap (KES, empty = none)<input name="cap" type="number" min="0" defaultValue="5000" className={btn.input} /></label>
+          <label className="flex flex-col gap-1 text-[12px] text-muted">Host fee %<input name="host" type="number" step="0.01" min="0" max="50" defaultValue="0" className={btn.input} required /></label>
+          <label className="flex flex-col gap-1 text-[12px] text-muted">Reward share %<input name="reward" type="number" step="0.01" min="0" max="100" defaultValue="50" className={btn.input} required /></label>
+          <label className="flex flex-col gap-1 text-[12px] text-muted">Provider fee %<input name="provider" type="number" step="0.01" min="0" max="10" defaultValue="1" className={btn.input} required /></label>
+          <label className="flex flex-col gap-1 text-[12px] text-muted">Provider fee paid by
+            <select name="bearer" className={btn.input} defaultValue="platform"><option value="platform">E-Space</option><option value="split">Split with agent</option><option value="payer">Tenant (extra line)</option></select>
+          </label>
+          <label className="flex flex-col gap-1 text-[12px] text-muted">Starts (EAT)<input name="from" type="datetime-local" className={btn.input} required /></label>
+          <label className="col-span-2 flex flex-col gap-1 text-[12px] text-muted">Reason<input name="reason" minLength={5} required className={btn.input} placeholder="Why this change" /></label>
+          <div className="flex items-end gap-2">{codeInput}<button type="submit" className={btn.primary}>Schedule</button></div>
+        </form>
+      </Card>
     </>
   );
 }
