@@ -23,8 +23,10 @@ export function WithdrawFlow({
   balance,
   accounts,
   fees,
+  needsCode = true,
 }: {
   mode: PayoutMode;
+  needsCode?: boolean;
   balance: WithdrawAvailable;
   accounts: PayoutAccount[];
   fees: { mpesa: { kes: number; quoted: boolean }; bank: { kes: number; quoted: boolean } };
@@ -35,6 +37,7 @@ export function WithdrawFlow({
   const firstUsable = accounts.find((a) => !a.usableAt && a.verified) ?? accounts[0];
   const [dest, setDest] = useState(firstUsable?.id ?? '');
   const [code, setCode] = useState('');
+  const codeOk = !needsCode || code.length === 6;
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [w, setW] = useState<OpsWithdrawal | null>(null);
@@ -182,7 +185,7 @@ export function WithdrawFlow({
         <div className="flex flex-col gap-[18px]">
           <div>
             <h1 className="m-0 text-[22px] font-semibold">Confirm withdrawal</h1>
-            <p className="mt-1.5 mb-0 text-muted">Check the details, then enter the 6-digit code from your authenticator app.</p>
+            <p className="mt-1.5 mb-0 text-muted">{needsCode ? 'Check the details, then enter the 6-digit code from your authenticator app.' : 'Check the details, then confirm.'}</p>
           </div>
           <div className="num flex flex-col gap-2.5 rounded-[12px] border border-border bg-black p-3.5">
             <div className="flex justify-between">
@@ -204,6 +207,7 @@ export function WithdrawFlow({
               <span className="text-green-light">KES {fmt(Math.max(amt - fee.kes, 0))}</span>
             </div>
           </div>
+          {needsCode ? (
           <label className="flex flex-col gap-2">
             <span className="font-semibold">Authenticator code</span>
             <input
@@ -216,6 +220,7 @@ export function WithdrawFlow({
               className="num w-[220px] rounded-[10px] border border-line bg-black px-3.5 py-3 text-[24px] tracking-[0.4em] text-text"
             />
           </label>
+          ) : null}
           {error ? (
             <p role="alert" className="m-0 rounded-[8px] bg-red-soft px-3 py-2 text-red">
               {error}
@@ -227,11 +232,11 @@ export function WithdrawFlow({
             </button>
             <button
               type="button"
-              disabled={code.length !== 6 || busy}
+              disabled={!codeOk || busy}
               onClick={confirm}
               className="flex-1 cursor-pointer rounded-[10px] border-0 bg-green p-3 text-[14px] font-semibold text-black disabled:cursor-not-allowed disabled:bg-border disabled:text-faint"
             >
-              {code.length === 6 ? (busy ? 'Sending…' : `Withdraw KES ${fmt(amt)}`) : 'Enter the 6-digit code'}
+              {codeOk ? (busy ? 'Sending…' : `Withdraw KES ${fmt(amt)}`) : 'Enter the 6-digit code'}
             </button>
           </div>
         </div>

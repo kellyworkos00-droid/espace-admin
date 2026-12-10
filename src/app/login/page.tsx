@@ -23,11 +23,12 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
     const next = String(formData.get('next') ?? '/');
     const result = await signIn(email, password);
     if (!result.ok) redirect(`/login?error=${encodeURIComponent(result.error)}`);
-    redirect(`/login/2fa?next=${encodeURIComponent(next.startsWith('/') ? next : '/')}`);
+    const safe = next.startsWith('/') ? next : '/';
+    redirect(result.next === 'done' ? safe : `/login/2fa?next=${encodeURIComponent(safe)}`);
   }
 
   return (
-    <LoginFrame title="Sign in to E-Space Ops" line="Email and password, then a code from your authenticator app.">
+    <LoginFrame title="Sign in to E-Space Ops" line="Sign in with your console email and password.">
       {params.reason && REASONS[params.reason] ? <p className="m-0 rounded-[8px] bg-amber-soft px-3 py-2 text-amber">{REASONS[params.reason]}</p> : null}
       {params.error ? (
         <p role="alert" className="m-0 rounded-[8px] bg-red-soft px-3 py-2 text-red">

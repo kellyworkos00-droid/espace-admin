@@ -1,7 +1,7 @@
 import { redirect } from 'next/navigation';
 import type { ReactNode } from 'react';
 
-import { getOps, serviceKeyMissing } from '@/lib/ops/auth';
+import { getOps, serviceKeyMissing, twoFactorRequired } from '@/lib/ops/auth';
 import { opsCounts } from '@/lib/ops/data';
 import { initials } from '@/lib/ops/format';
 import { healthSummary } from '@/lib/ops/health-summary';
@@ -17,7 +17,7 @@ const ROLE: Record<string, string> = { owner: 'Owner', finance: 'Finance', verif
 export async function OpsFrame({ children, refreshOn }: { children: ReactNode; refreshOn?: string[] }) {
   const ops = await getOps();
   if (!ops) redirect('/login');
-  const [counts, health] = await Promise.all([opsCounts(), healthSummary().catch(() => null)]);
+  const [counts, health, twoFactor] = await Promise.all([opsCounts(), healthSummary().catch(() => null), twoFactorRequired()]);
   return (
     <LiveProvider initial={counts.data} url={process.env.SUPABASE_URL ?? ''} anonKey={process.env.SUPABASE_ANON_KEY ?? ''} refreshOn={refreshOn}>
       <div className="flex min-h-screen flex-col bg-black text-text md:flex-row">
@@ -28,6 +28,7 @@ export async function OpsFrame({ children, refreshOn }: { children: ReactNode; r
           initials={initials(ops.name)}
           env={environmentName()}
           healthTone={health?.tone ?? 'amber'}
+          twoFactor={twoFactor}
         />
         <main className="flex min-w-0 flex-1 flex-col border-border md:border-l">
           {serviceKeyMissing() ? (

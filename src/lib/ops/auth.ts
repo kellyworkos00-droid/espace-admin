@@ -163,13 +163,27 @@ export function serviceKeyMissing() {
 }
 
 /** The signed-in admin at aal2, or null. Cached per request. */
+/**
+ * Is the authenticator (2FA) step switched on? app_config.ops_require_2fa,
+ * read with the public key (app_config is readable by anyone), so it works
+ * even without the service key. Off unless it is exactly true.
+ */
+export const twoFactorRequired = cache(async (): Promise<boolean> => {
+  if (!URL_BASE || !ANON) return true;
+  const res = await fetch(`${URL_BASE}/rest/v1/app_config?select=value&key=eq.ops_require_2fa`, { headers: { apikey: ANON }, cache: 'no-store' }).catch(() => null);
+  if (!res?.ok) return true; // can't tell: stay safe
+  const rows = (await res.json()) as { value: unknown }[];
+  return rows[0]?.value === true;
+});
+
 export const getOps = cache(async (): Promise<OpsSession | null> => {
   const preview = await localPreview();
   if (preview) return preview;
   const auth = await getAuthUser();
   if (!auth) return null;
   const claims = decodeClaims(auth.token);
-  if (claims?.aal !== 'aal2') return null;
+  const need2fa = await twoFactorRequired();
+  if (need2fa && claims?.aal !== 'aal2') return null;
   const row = await adminRow(auth.user.id, auth.token);
   if (!row) return null;
   const factor = auth.user.factors?.find((f) => f.factor_type === 'totp' && f.status === 'verified');
@@ -178,7 +192,8 @@ export const getOps = cache(async (): Promise<OpsSession | null> => {
     email: row.email,
     name: row.full_name || auth.user.user_metadata?.full_name || row.email,
     role: row.role,
-    lastTotpAt: lastTotpAt(claims),
+    // 2FA switched off: money steps count as freshly confirmed.
+    lastTotpAt: need2fa ? lastTotpAt(claims) : Date.now(),
     preview: false,
     factorId: factor?.id ?? null,
   };
@@ -189,7 +204,7 @@ export async function requireOps(path: string, roles?: OpsRole[]): Promise<OpsSe
   const ops = await getOps();
   if (!ops) {
     const auth = await getAuthUser();
-    redirect(auth ? '/login/2fa' : `/login?next=${encodeURIComponent(path)}`);
+    redirect(auth && (await twoFactorRequired()) ? '/login/2fa' : `/login?next=${encodeURIComponent(path)}`);
   }
   if ((roles && !roles.includes(ops.role) && ops.role !== 'owner') || !canOpen(ops.role, path)) {
     redirect(`/forbidden?from=${encodeURIComponent(path)}`);
@@ -251,7 +266,7 @@ async function bootstrapOwner(email: string, password: string): Promise<boolean>
   return created.ok;
 }
 
-export type SignInResult = { ok: true; next: '2fa' } | { ok: false; error: string };
+export type SignInResult = { ok: true; next: '2fa' | 'done' } | { ok: false; error: string };
 
 export async function signIn(email: string, password: string): Promise<SignInResult> {
   if (!URL_BASE || !ANON) return { ok: false, error: 'Sign-in is not configured on this deployment (SUPABASE_URL / SUPABASE_ANON_KEY).' };
@@ -267,7 +282,7 @@ export async function signIn(email: string, password: string): Promise<SignInRes
     return { ok: false, error: 'This account has no access to the console. Ask the owner to add you in Settings → Team.' };
   }
   await setSessionCookies(res.data);
-  return { ok: true, next: '2fa' };
+  return { ok: true, next: (await twoFactorRequired()) ? '2fa' : 'done' };
 }
 
 const COOKIE_ENROLL = 'ops_enroll';
@@ -346,6 +361,7 @@ export async function verifyCode(factorId: string, code: string): Promise<boolea
  * 10 minutes (refunds, payouts).
  */
 export async function stepUp(ops: OpsSession, code?: string): Promise<{ ok: boolean; error?: string }> {
+  if (!ops.preview && !(await twoFactorRequired())) return { ok: true }; // 2FA switched off (app_config.ops_require_2fa)
   if (code !== undefined) {
     if (!/^\d{6}$/.test(code)) return { ok: false, error: 'Enter the 6-digit code from your authenticator app.' };
     if (ops.preview) {

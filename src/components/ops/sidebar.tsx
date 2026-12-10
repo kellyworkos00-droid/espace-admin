@@ -153,7 +153,7 @@ function SearchButton({ collapsed }: { collapsed?: boolean }) {
   );
 }
 
-function Footer({ env, name, role, initials, collapsed }: { env: 'Production' | 'Staging' | 'Local'; name: string; role: string; initials: string; collapsed?: boolean }) {
+function Footer({ env, name, role, initials, collapsed, twoFactor }: { env: 'Production' | 'Staging' | 'Local'; name: string; role: string; initials: string; collapsed?: boolean; twoFactor: boolean }) {
   const envTone = env === 'Production' ? 'text-green' : env === 'Staging' ? 'text-amber' : 'text-muted';
   return (
     <div className="mt-auto flex flex-col gap-2.5 border-t border-border px-2 pt-3">
@@ -162,7 +162,7 @@ function Footer({ env, name, role, initials, collapsed }: { env: 'Production' | 
         <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-border text-[11px] font-semibold text-text">{initials}</div>
         <div className={`flex min-w-0 flex-col ${collapsed ? 'max-[1279px]:hidden' : ''}`}>
           <span className="truncate font-medium text-text">{name}</span>
-          <span className="text-[11px] text-faint">{role} · 2FA on</span>
+          <span className="text-[11px] text-faint">{role} · 2FA {twoFactor ? 'on' : 'off'}</span>
         </div>
       </div>
       <form action="/api/logout" method="post" className={collapsed ? 'max-[1279px]:hidden' : ''}>
@@ -174,7 +174,7 @@ function Footer({ env, name, role, initials, collapsed }: { env: 'Production' | 
   );
 }
 
-export type SidebarProps = { role: OpsRole; roleLabel: string; name: string; initials: string; env: 'Production' | 'Staging' | 'Local'; healthTone: 'green' | 'amber' | 'red' };
+export type SidebarProps = { role: OpsRole; roleLabel: string; name: string; initials: string; env: 'Production' | 'Staging' | 'Local'; healthTone: 'green' | 'amber' | 'red'; twoFactor: boolean };
 
 /** 232 px on black; icons only under 1280 px; a top bar + menu under 768 px. */
 export function Sidebar(props: SidebarProps) {
@@ -191,7 +191,7 @@ export function Sidebar(props: SidebarProps) {
         <Brand collapsed />
         <SearchButton collapsed />
         <Nav role={props.role} healthTone={props.healthTone} collapsedAt1280 />
-        <Footer env={props.env} name={props.name} role={props.roleLabel} initials={props.initials} collapsed />
+        <Footer env={props.env} name={props.name} role={props.roleLabel} initials={props.initials} collapsed twoFactor={props.twoFactor} />
       </nav>
 
       {/* Phone: top bar with a menu. */}
@@ -209,7 +209,7 @@ export function Sidebar(props: SidebarProps) {
       {open ? (
         <div className="fixed inset-0 top-[57px] z-30 flex flex-col gap-4 overflow-y-auto bg-black px-3 py-4 md:hidden">
           <Nav role={props.role} healthTone={props.healthTone} collapsedAt1280={false} onNavigate={() => setOpen(false)} />
-          <Footer env={props.env} name={props.name} role={props.roleLabel} initials={props.initials} />
+          <Footer env={props.env} name={props.name} role={props.roleLabel} initials={props.initials} twoFactor={props.twoFactor} />
         </div>
       ) : null}
     </>

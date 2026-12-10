@@ -81,7 +81,7 @@ function IdFigure({ img, big, now, zoomed, onZoom }: { img: IdImage; big?: boole
           <div className="flex h-full items-center justify-center p-4 text-center text-red">Not uploaded. Ask the user to retake.</div>
         )}
         {img.url ? (
-          <span className="num absolute right-2 bottom-2 rounded-[6px] bg-black/70 px-2 py-0.5 text-[11px] text-muted">Signed image · expires in {mmss(img.expiresAt - now)}</span>
+          <span suppressHydrationWarning className="num absolute right-2 bottom-2 rounded-[6px] bg-black/70 px-2 py-0.5 text-[11px] text-muted">Signed image · expires in {mmss(img.expiresAt - now)}</span>
         ) : null}
       </div>
     </figure>
@@ -312,9 +312,9 @@ export function VerificationRoom({
         </Link>
         <div className="flex flex-col items-center">
           <span className="font-semibold">Verification</span>
-          <span className="num text-[12px] text-muted">{detail && idx >= 0 ? `${idx + 1} of ${visible.length} ${tab}` : `${visible.length} ${tab}`}</span>
+          <span suppressHydrationWarning className="num text-[12px] text-muted">{detail && idx >= 0 ? `${idx + 1} of ${visible.length} ${tab}` : `${visible.length} ${tab}`}</span>
         </div>
-        <span className="num w-9 text-right text-[12px] text-muted">{detail ? age(detail.submitted_at) : ''}</span>
+        <span suppressHydrationWarning className="num w-9 text-right text-[12px] text-muted">{detail ? age(detail.submitted_at) : ''}</span>
       </header>
 
       <div className="flex flex-1 flex-wrap">
@@ -338,6 +338,7 @@ export function VerificationRoom({
                 <div className="flex justify-between gap-2">
                   <span className="font-semibold">{r.name || 'Applicant'}</span>
                   <span
+                    suppressHydrationWarning
                     className={`num rounded-[6px] px-1.5 text-[11px] ${tone === 'red' ? 'bg-red text-black' : tone === 'amber' ? 'bg-amber-soft text-amber' : 'text-muted'}`}
                   >
                     {age(tab === 'waiting' ? r.submitted_at : r.decided_at)}
@@ -373,7 +374,7 @@ export function VerificationRoom({
                   </span>
                 </div>
               </div>
-              <span className="num hidden rounded-[6px] border border-border bg-card px-2 py-[3px] text-[12px] text-muted md:inline">
+              <span suppressHydrationWarning className="num hidden rounded-[6px] border border-border bg-card px-2 py-[3px] text-[12px] text-muted md:inline">
                 Submitted {clock(detail.submitted_at)} · waiting {age(detail.submitted_at)}
               </span>
             </div>

@@ -2,7 +2,7 @@ import { redirect } from 'next/navigation';
 
 import { LoginFrame } from '@/components/ops/login-frame';
 import { TwoFactorForm } from '@/components/ops/two-factor-form';
-import { clearEnrolmentCookie, getOps, secondFactorState, startEnrolment, verifyCode } from '@/lib/ops/auth';
+import { clearEnrolmentCookie, getOps, secondFactorState, startEnrolment, twoFactorRequired, verifyCode } from '@/lib/ops/auth';
 import { audit } from '@/lib/ops/data';
 
 export const dynamic = 'force-dynamic';
@@ -16,6 +16,7 @@ export default async function SecondFactorPage({ searchParams }: { searchParams:
   const params = await searchParams;
   const next = params.next && params.next.startsWith('/') ? params.next : '/';
   if (await getOps()) redirect(next);
+  if (!(await twoFactorRequired())) redirect('/login');
   const state = await secondFactorState();
   if (state.kind === 'signed-out') redirect('/login');
 
