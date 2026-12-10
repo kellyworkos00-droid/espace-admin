@@ -270,30 +270,51 @@ export async function signIn(email: string, password: string): Promise<SignInRes
   return { ok: true, next: '2fa' };
 }
 
-/** The verified TOTP factor, or a fresh enrolment (QR + secret) when there is none. */
+const COOKIE_ENROLL = 'ops_enroll';
+
+/**
+ * Where second-factor set-up stands. Rendering NEVER creates a key: that
+ * happens once, in startEnrolment(), so a reload or a wrong code can't swap
+ * the key the person already added to their app.
+ *   verify   - a verified authenticator exists: ask for the code
+ *   pending  - a key was shown already (cookie): keep using it (hint = last 4)
+ *   fresh    - nothing yet: the page calls startEnrolment() to show a key
+ */
 export async function secondFactorState(): Promise<
   | { kind: 'verify'; factorId: string }
-  | { kind: 'enroll'; factorId: string; qr: string; secret: string }
+  | { kind: 'pending'; factorId: string; hint: string }
+  | { kind: 'fresh' }
   | { kind: 'signed-out' }
 > {
   const auth = await getAuthUser();
   if (!auth) return { kind: 'signed-out' };
   const verified = auth.user.factors?.find((f) => f.factor_type === 'totp' && f.status === 'verified');
   if (verified) return { kind: 'verify', factorId: verified.id };
-  // Remove half-finished enrolments so a fresh QR always works.
+  const [factorId, hint] = ((await cookies()).get(COOKIE_ENROLL)?.value ?? '').split('.');
+  if (factorId && auth.user.factors?.some((f) => f.id === factorId && f.status !== 'verified')) return { kind: 'pending', factorId, hint: hint ?? '' };
+  return { kind: 'fresh' };
+}
+
+/** Creates ONE set-up key (removing any half-finished ones) and remembers it. Server actions only. */
+export async function startEnrolment(): Promise<{ factorId: string; qr: string; secret: string } | { error: string }> {
+  const auth = await getAuthUser();
+  if (!auth) return { error: 'Your session ended. Sign in again.' };
   for (const f of auth.user.factors ?? []) {
     if (f.status !== 'verified') await authFetch(`/factors/${f.id}`, { method: 'DELETE', token: auth.token });
   }
   const res = await authFetch<{ id: string; totp: { qr_code: string; secret: string; uri: string } }>('/factors', {
     token: auth.token,
-    body: { factor_type: 'totp', friendly_name: `E-Space Ops ${new Date().toISOString().slice(0, 10)}`, issuer: 'E-Space Ops' },
+    body: { factor_type: 'totp', friendly_name: `E-Space Ops ${Date.now()}`, issuer: 'E-Space Ops' },
   });
-  if (!res.ok) throw new Error('Could not start authenticator set-up.');
-  // Draw the QR ourselves from the otpauth:// link: a PNG data URL that any browser shows.
-  const qr = res.data.totp.uri
-    ? await QRCode.toDataURL(res.data.totp.uri, { margin: 1, width: 360, errorCorrectionLevel: 'M', color: { dark: '#000000', light: '#ffffff' } })
-    : qrDataUrl(res.data.totp.qr_code);
-  return { kind: 'enroll', factorId: res.data.id, qr, secret: res.data.totp.secret };
+  if (!res.ok) return { error: 'Could not start authenticator set-up. Try again.' };
+  // Supabase's qr_code is raw SVG text; draw our own PNG from the otpauth:// link.
+  const qr = await QRCode.toDataURL(res.data.totp.uri, { margin: 1, width: 360, errorCorrectionLevel: 'M', color: { dark: '#000000', light: '#ffffff' } });
+  (await cookies()).set(COOKIE_ENROLL, `${res.data.id}.${res.data.totp.secret.slice(-4)}`, { httpOnly: true, sameSite: 'lax', secure: await secureRequest(), path: '/', maxAge: 60 * 60 });
+  return { factorId: res.data.id, qr, secret: res.data.totp.secret };
+}
+
+export async function clearEnrolmentCookie() {
+  (await cookies()).delete(COOKIE_ENROLL);
 }
 
 /**
