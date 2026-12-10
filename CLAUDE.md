@@ -16,7 +16,8 @@
    change, say so in the PR and get Zach's OK.
 7. EVERY TASK ENDS WITH `npm run verify` GREEN and a "Preserved" checklist in the proof:
    each protected system, untouched or changed-on-purpose, plus test results.
-8. ONE BRANCH PER TASK, never commit to main, tag before you start (git tag pre-<task>).
+8. COMMIT AND PUSH TO main, always (Zach, 10 Dec 2026): no feature branches. Tag before you start
+   (git tag pre-<task> and push the tag) so any task can be undone. Never force-push, never rewrite history.
 9. Standing facts: payments use the eConfirm escrow API (not Daraja); KES everywhere; "E-Space"
    with the hyphen; Google Maps only; no Saved/Favourites; analytics_enabled stays OFF in prod;
    Smile ID off, verification manual; official third-party logos only.
