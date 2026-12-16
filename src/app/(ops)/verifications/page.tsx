@@ -3,7 +3,7 @@ import { redirect } from 'next/navigation';
 import { ErrorNote } from '@/components/ops/ui';
 import { VerificationRoom } from '@/components/ops/verification-room';
 import { actorOf, requireOps } from '@/lib/ops/auth';
-import { opsVerificationDetail, opsVerificationQueue } from '@/lib/ops/data';
+import { opsVerificationDetail, opsVerificationOcr, opsVerificationQueue } from '@/lib/ops/data';
 import { signIdImages } from '@/lib/ops/verify';
 import { rpc } from '@/lib/supabase';
 
@@ -30,6 +30,8 @@ export default async function VerificationsPage({ searchParams }: { searchParams
   const detail = focusId ? await opsVerificationDetail(focusId) : null;
   const v = detail?.data ?? null;
   const images = v ? await signIdImages(v, actorOf(ops)) : [];
+  // ID scanner v2: what the phone read (null for older submissions: the old panel shows).
+  const ocr = v ? ((await opsVerificationOcr(v.id)).data ?? null) : null;
   const rewards = v ? await rpc<number>('account_balance', { p_kind: 'reward_pending', p_owner: v.user_id }) : null;
 
   return (
@@ -46,6 +48,7 @@ export default async function VerificationsPage({ searchParams }: { searchParams
         rows={rows}
         detail={v}
         images={images}
+        ocr={ocr}
         rewardsWaiting={Number(rewards?.data ?? 0)}
         canDecide={ops.role === 'owner' || ops.role === 'verifier'}
       />

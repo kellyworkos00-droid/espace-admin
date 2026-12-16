@@ -45,6 +45,8 @@ export const opsCounts = () => call<OpsCounts>('ops_counts');
 export const opsActivity = (limit = 12) => call<ActivityItem[]>('ops_activity_feed', { p_limit: limit });
 export const opsVerificationQueue = (status: string) => call<VerificationQueue>('ops_verification_queue', { p_status: status });
 export const opsVerificationDetail = (id: string) => call<VerificationDetail>('ops_verification_detail', { p_id: id });
+/** ID scanner v2: what the phone read (numbers masked), MRZ checks, flags. Null for older submissions. */
+export const opsVerificationOcr = (id: string) => call<VerificationOcr | null>('ops_verification_ocr', { p_id: id });
 export const opsListingFlags = (tab: string) => call<ListingFlags>('ops_listing_flags', { p_tab: tab });
 export const opsListingPhotos = (listing: string) => call<ListingPhoto[]>('ops_listing_photos', { p_listing: listing });
 export const opsIssueList = (tab: string) => call<IssueList>('ops_issue_list', { p_tab: tab });
@@ -151,6 +153,28 @@ export type VerificationDetail = {
   listings: number;
   previous: { id: string; status: string; reason: string | null; at: string | null }[];
   duplicate: { id: string; name: string | null; status: string }[] | null;
+};
+
+export type OcrField = { value?: string | null; confidence: number } | null;
+export type VerificationOcr = {
+  scanner: string;
+  card_kind: 'maisha_front' | 'id2_front' | 'id_back' | 'passport' | null;
+  fields: Partial<Record<'surname' | 'givenNames' | 'fullName' | 'idNumber' | 'birth' | 'sex' | 'expiry' | 'serialNumber', OcrField>>;
+  mrz: { kind: 'TD1' | 'TD3'; valid: boolean; checks: Record<string, boolean>; issuer: string | null } | null;
+  cross: { number?: boolean | null; birth?: boolean | null; name?: 'match' | 'partial' | 'mismatch' | null };
+  typed: { name?: 'match' | 'partial' | 'mismatch'; name_score?: number; number?: boolean | null };
+  expired: boolean;
+  suspected_tamper: boolean;
+  needs_manual_check: boolean;
+  quality: { front?: Record<string, unknown> | null; back?: Record<string, unknown> | null };
+  attempts: { front?: number; back?: number };
+  outline: { front?: string; back?: string | null };
+  has_originals: boolean;
+  front_original_path: string | null;
+  back_original_path: string | null;
+  duplicate_of: string[];
+  values_wiped: boolean;
+  at: string;
 };
 
 export type ListingFlagRow = {

@@ -7,7 +7,7 @@ import type { VerificationDetail } from './data';
 
 export const IMAGE_TTL_SECONDS = 300;
 
-export type IdImage = { slot: 'front' | 'back' | 'selfie' | 'selfie2'; label: string; url: string | null; expiresAt: number };
+export type IdImage = { slot: 'front' | 'back' | 'selfie' | 'selfie2' | 'front_original' | 'back_original'; label: string; url: string | null; expiresAt: number };
 
 /**
  * 5-minute signed URLs for one submission's photos, from its own private
@@ -21,6 +21,23 @@ export async function signIdImages(v: Pick<VerificationDetail, 'id' | 'bucket' |
     { slot: 'selfie2', label: 'Selfie · blink', path: v.selfie_path_2 },
   ];
   const wanted = slots.filter((s) => v.id_type !== 'passport' || s.slot !== 'back');
+  const links = await signedUrls(v.bucket, wanted.map((s) => s.path), IMAGE_TTL_SECONDS);
+  const expiresAt = Date.now() + IMAGE_TTL_SECONDS * 1000;
+  const images = wanted.map((s) => ({ slot: s.slot, label: s.label, url: s.path ? links.get(s.path) ?? null : null, expiresAt }));
+  await Promise.all(images.filter((i) => i.url).map((i) => rpc('admin_log_id_view', { p_id: v.id, p_slot: i.slot, p_actor: actor })));
+  return images;
+}
+
+/**
+ * ID scanner v2: the ORIGINAL (uncropped) photos, signed only when a reviewer
+ * opens "Original photo", and each view logged like every other.
+ */
+export async function signOriginals(v: Pick<VerificationDetail, 'id' | 'bucket'>, paths: { front: string | null; back: string | null }, actor: string): Promise<IdImage[]> {
+  const wanted = [
+    { slot: 'front_original' as const, label: 'ID front · original photo', path: paths.front },
+    { slot: 'back_original' as const, label: 'ID back · original photo', path: paths.back },
+  ].filter((s) => s.path);
+  if (!wanted.length) return [];
   const links = await signedUrls(v.bucket, wanted.map((s) => s.path), IMAGE_TTL_SECONDS);
   const expiresAt = Date.now() + IMAGE_TTL_SECONDS * 1000;
   const images = wanted.map((s) => ({ slot: s.slot, label: s.label, url: s.path ? links.get(s.path) ?? null : null, expiresAt }));

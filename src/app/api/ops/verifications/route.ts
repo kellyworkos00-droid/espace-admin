@@ -1,19 +1,24 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
 import { actorOf, opsFor } from '@/lib/ops/auth';
-import { opsVerificationDetail, opsVerificationQueue } from '@/lib/ops/data';
-import { CHECKS, REJECTS, signIdImages } from '@/lib/ops/verify';
+import { opsVerificationDetail, opsVerificationOcr, opsVerificationQueue } from '@/lib/ops/data';
+import { CHECKS, REJECTS, signIdImages, signOriginals } from '@/lib/ops/verify';
 import { rpc, sb } from '@/lib/supabase';
 
 export const dynamic = 'force-dynamic';
 
-/** GET ?id= : fresh 5-minute signed URLs (each view logged again). */
+/** GET ?id= : fresh 5-minute signed URLs (each view logged again). &original=1: the scanner's original photos instead. */
 export async function GET(request: NextRequest) {
   try {
     const ops = await opsFor(['verifier']);
     const id = request.nextUrl.searchParams.get('id') ?? '';
     const { data } = await opsVerificationDetail(id);
     if (!data) return NextResponse.json({ error: 'not found' }, { status: 404 });
+    if (request.nextUrl.searchParams.get('original') === '1') {
+      const ocr = (await opsVerificationOcr(id)).data;
+      const originals = ocr ? await signOriginals(data, { front: ocr.front_original_path, back: ocr.back_original_path }, actorOf(ops)) : [];
+      return NextResponse.json({ originals });
+    }
     return NextResponse.json({ images: await signIdImages(data, actorOf(ops)) });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : 'failed' }, { status: 401 });

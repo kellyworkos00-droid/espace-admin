@@ -88,6 +88,7 @@ export src/lib/fee-test-metrics.ts loadTestMetrics
   - The decision is approve or reject, with a reason code and the checklist. Numbers are masked (`maskNumber`).
   - SLA tones: grey under 24 h, amber 24–48 h, red over 48 h.
   - `verification_mode = 'manual'`. Never call Smile ID.
+  - **ID scanner v2 (16 Dec 2026):** the review room (`src/components/ops/verification-room.tsx`) fills "Details: typed vs read from the ID" from `ops_verification_ocr` (`src/components/ops/ocr-panel.tsx`): ✓/✗ per field with confidence, the MRZ check digits, front vs back, and the `suspected_tamper` / `expired` / `needs_manual_check` flags. Read ID numbers come masked from the database. The straightened card shows by default; **Original photo** signs the scanner's original only when clicked (`signOriginals`, logged as `front_original` / `back_original` in `id_document_views`). Older submissions (no row) keep the old panel.
 - **Tests:** `tests/characterization/admin.test.ts` (idv helpers).
 
 ```contract

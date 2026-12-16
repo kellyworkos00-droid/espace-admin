@@ -5,10 +5,11 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import type { VerificationDetail, VerificationQueue } from '@/lib/ops/data';
+import type { VerificationDetail, VerificationOcr, VerificationQueue } from '@/lib/ops/data';
 import { age, clock, initials, kes, roleLabel, waitTone } from '@/lib/ops/format';
 import type { IdImage } from '@/lib/ops/verify';
 
+import { OcrDetails } from './ocr-panel';
 import { Kbd, Pill } from './ui';
 
 const CHECKS = [
@@ -95,6 +96,7 @@ export function VerificationRoom({
   rows,
   detail,
   images: initialImages,
+  ocr = null,
   rewardsWaiting,
   canDecide,
 }: {
@@ -104,11 +106,16 @@ export function VerificationRoom({
   rows: VerificationQueue['rows'];
   detail: VerificationDetail | null;
   images: IdImage[];
+  /** ID scanner v2's read (null for older submissions). */
+  ocr?: VerificationOcr | null;
   rewardsWaiting: number;
   canDecide: boolean;
 }) {
   const router = useRouter();
   const [images, setImages] = useState(initialImages);
+  // Cropped card by default; the scanner's original photo on request (signed + logged then).
+  const [showOriginal, setShowOriginal] = useState(false);
+  const [originals, setOriginals] = useState<IdImage[]>([]);
   const [checked, setChecked] = useState<Record<string, boolean>>({});
   const [reason, setReason] = useState<string | null>(null);
   const [note, setNote] = useState('');
@@ -124,6 +131,8 @@ export function VerificationRoom({
   // A new submission: fresh images, empty checklist.
   useEffect(() => {
     setImages(initialImages);
+    setShowOriginal(false);
+    setOriginals([]);
     setChecked({});
     setReason(null);
     setNote('');
@@ -251,8 +260,19 @@ export function VerificationRoom({
   }, [go, visible, idx, decide, images]);
 
   const name = detail ? detail.full_name || detail.profile.name || 'Applicant' : '';
-  const front = images.find((i) => i.slot === 'front');
-  const back = images.find((i) => i.slot === 'back');
+  const pickOriginal = async (on: boolean) => {
+    setShowOriginal(on);
+    if (!on || !detail) return;
+    const fresh = originals.length && originals.every((o) => o.expiresAt - Date.now() > 30_000);
+    if (fresh) return;
+    const r = await fetch(`/api/ops/verifications?id=${detail.id}&original=1`, { cache: 'no-store' }).catch(() => null);
+    const j = r?.ok ? ((await r.json()) as { originals?: IdImage[] }) : null;
+    setOriginals(j?.originals ?? []);
+  };
+  const croppedFront = images.find((i) => i.slot === 'front');
+  const croppedBack = images.find((i) => i.slot === 'back');
+  const front = showOriginal ? (originals.find((i) => i.slot === 'front_original') ?? croppedFront) : croppedFront;
+  const back = showOriginal ? (originals.find((i) => i.slot === 'back_original') ?? croppedBack) : croppedBack;
   const selfies = images.filter((i) => i.slot === 'selfie' || i.slot === 'selfie2');
   const quality = (detail?.client_quality ?? {}) as Record<string, unknown>;
   const qualityPills = [
@@ -379,6 +399,18 @@ export function VerificationRoom({
               </span>
             </div>
 
+            {ocr?.has_originals ? (
+              <div className="flex items-center gap-1 text-[12px]" role="group" aria-label="Which ID photo">
+                <button type="button" aria-pressed={!showOriginal} onClick={() => void pickOriginal(false)} className={`cursor-pointer rounded-[6px] border-0 px-2.5 py-[5px] ${!showOriginal ? 'bg-text text-black' : 'bg-transparent text-muted hover:bg-raised'}`}>
+                  Cropped card
+                </button>
+                <button type="button" aria-pressed={showOriginal} onClick={() => void pickOriginal(true)} className={`cursor-pointer rounded-[6px] border-0 px-2.5 py-[5px] ${showOriginal ? 'bg-text text-black' : 'bg-transparent text-muted hover:bg-raised'}`}>
+                  Original photo
+                </button>
+                <span className="text-muted">{showOriginal ? 'Each view is logged.' : 'Straightened on the phone.'}</span>
+              </div>
+            ) : null}
+
             {/* Images: big on desktop; a swipeable carousel on the phone */}
             <div className="hidden grid-cols-4 gap-3 md:grid">
               {front ? <IdFigure img={front} big now={now} zoomed={zoom === 'front'} onZoom={() => setZoom((z) => (z === 'front' ? null : 'front'))} /> : null}
@@ -407,7 +439,7 @@ export function VerificationRoom({
               </figure>
             </div>
             <div className="flex snap-x snap-mandatory gap-3 overflow-x-auto md:hidden" aria-label="ID photos, swipe for more">
-              {images.map((img) => (
+              {images.map((i) => (i.slot === 'front' ? (front ?? i) : i.slot === 'back' ? (back ?? i) : i)).map((img) => (
                 <div key={img.slot} className="w-[88%] shrink-0 snap-center">
                   <IdFigure img={img} now={now} zoomed={zoom === img.slot} onZoom={() => setZoom((z) => (z === img.slot ? null : img.slot))} />
                 </div>
@@ -415,7 +447,8 @@ export function VerificationRoom({
             </div>
 
             <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-              <div className="flex flex-col gap-2.5 rounded-[12px] border border-border bg-card p-3.5">
+              {ocr ? <OcrDetails detail={detail} ocr={ocr} /> : null}
+              <div className={`flex flex-col gap-2.5 rounded-[12px] border border-border bg-card p-3.5 ${ocr ? 'hidden' : ''}`}>
                 <h2 className="m-0 text-[13px] font-semibold">Details: typed vs read from the ID</h2>
                 <div className="num grid grid-cols-[90px_1fr_1fr_24px] items-center gap-x-2.5 gap-y-2">
                   <span className="text-muted">Name</span>
