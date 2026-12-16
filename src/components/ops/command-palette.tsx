@@ -21,6 +21,7 @@ const PAGES = [
   ['Reviews', '/reviews'],
   ['Growth', '/growth'],
   ['System health', '/health'],
+  ['Notifications', '/notifications'],
   ['Settings', '/settings'],
   ['Audit log', '/audit'],
 ] as const;

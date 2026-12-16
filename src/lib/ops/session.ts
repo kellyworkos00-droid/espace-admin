@@ -52,7 +52,7 @@ export const ROLE_PAGES: Record<OpsRole, string[] | '*'> = {
   owner: '*',
   finance: ['/', '/finance', '/payouts', '/issues', '/bookings', '/people', '/audit', '/health', '/growth'],
   verifier: ['/', '/verifications', '/listings-review', '/listings', '/people', '/reviews', '/health'],
-  support: ['/', '/support', '/people', '/bookings', '/listings', '/reviews', '/issues', '/listings-review'],
+  support: ['/', '/support', '/people', '/bookings', '/listings', '/reviews', '/issues', '/listings-review', '/notifications'],
 };
 
 export function canOpen(role: OpsRole, path: string): boolean {

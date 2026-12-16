@@ -233,3 +233,44 @@ export type SearchResult = {
   bookings: { id: string; short: string; listing: string; payment_status: string; created_at: string }[];
   listings: { id: string; title: string; neighborhood: string | null; status: string }[];
 };
+
+// Push v2 (Insights -> Notifications). Read-only RPCs; the two writes (Send test, template
+// edits) are server actions on the page that call RPCs and write admin_audit_log.
+export type PushOverview = {
+  dispatcher_on: boolean;
+  delivery_rate_24h: number | null;
+  delivery_rate_7d: number | null;
+  confirmed_rate_24h: number | null;
+  deliveries_24h: number;
+  devices_active: number;
+  devices_disabled_7d: number;
+  devices_no_success_7d: number;
+  devices_permission_denied: number;
+  reachable_people: number;
+  legacy_expo_tokens: number;
+  queued_now: number;
+  dispatcher_last_run: string | null;
+  failures_by_code_24h: Record<string, number>;
+  open_rate_by_type_7d: { type: string; sent: number; opened: number; rate: number | null }[];
+  latest_failures: { created_at: string; status: string; provider: string; error_code: string | null; error: string | null; type: string | null; profile_id: string; device_model: string | null; manufacturer: string | null }[];
+  disabled_devices: { id: string; user_id: string | null; device_model: string | null; manufacturer: string | null; build: string | null; disabled_at: string; disabled_reason: string | null }[];
+  runs: { id: number; started_at: string; finished_at: string | null; trigger: string | null; claimed: number; sent: number; failed: number; error: string | null }[];
+  homes_switch: boolean | null;
+};
+export type PushUser = {
+  user: { id: string; name: string | null; phone: string | null } | null;
+  prefs: Record<string, unknown>;
+  devices: { id: string; install_id: string; model: string | null; manufacturer: string | null; build: string | null; permission: string; has_token: boolean; last_seen_at: string; last_success_at: string | null; disabled_at: string | null; disabled_reason: string | null }[];
+  legacy_tokens: number;
+  last_delivery: string | null;
+  notifications: { id: string; created_at: string; type: string | null; channel: string | null; priority: string | null; title: string; status: string | null; skip_reason: string | null; push_status: string | null; opened_at: string | null; delivered_at: string | null; deliveries: { status: string; provider: string; error_code: string | null }[] | null }[];
+};
+export type HomesRun = { slot: string; dry_run: boolean; at: string; people: number; send: number; results: Record<string, unknown>[] };
+export type NotificationTemplate = { key: string; category: string; title: string; body: string; title_v2: string | null; body_v2: string | null; title_sw: string | null; body_sw: string | null; channel: string | null; priority: string | null; image_key: string | null; version: number; updated_by: string | null; updated_at: string };
+
+export const opsPushOverview = () => call<PushOverview>('ops_push_v2_overview');
+export const opsPushUser = (user: string) => call<PushUser>('ops_push_v2_user', { p_user: user });
+export const opsHomesDryRun = (user: string, slot: string) =>
+  call<HomesRun>('homes_near_you_run', { p_slot: slot, p_now: new Date().toISOString(), p_dry_run: true, p_user: user, p_limit: 1, p_offset: 0 });
+export const opsNotificationTemplates = () =>
+  sb<NotificationTemplate>('notification_templates', { query: 'select=key,category,title,body,title_v2,body_v2,title_sw,body_sw,channel,priority,image_key,version,updated_by,updated_at&order=key' });

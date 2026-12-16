@@ -16,13 +16,17 @@ export type HealthSummary = { total: number; passing: number; tone: 'green' | 'a
  */
 export const healthSummary = unstable_cache(
   async (): Promise<HealthSummary> => {
-    const [overview, money, unbalanced, lastWebhook, push] = await Promise.all([
+    const [overview, money, unbalanced, lastWebhook, push, pushV2] = await Promise.all([
       getOverview(),
       rpc<{ problem: string; ref: string; detail: string }[]>('money_health', {}),
       sb<{ transaction_id: string }>('ledger_entries', { query: 'select=transaction_id&limit=1' }),
       sb<{ received_at: string }>('payment_events', { query: 'select=received_at&order=received_at.desc&limit=1' }),
       sb<{ status: string }>('push_outbox', { query: 'select=status&created_at=gte.' + new Date(Date.now() - 7 * 86400000).toISOString() + '&limit=1000' }),
+      rpc<{ dispatcher_on: boolean; delivery_rate_24h: number | null; deliveries_24h: number; devices_no_success_7d: number; dispatcher_last_run: string | null }>('push_v2_health', {}),
     ]);
+    // Push v2 (spec: delivery rate 24 h >= 95%, devices with no delivery in 7 days, dispatcher last run).
+    const v2 = pushV2.data;
+    const runAgeMin = v2?.dispatcher_last_run ? Math.round((Date.now() - new Date(v2.dispatcher_last_run).getTime()) / 60000) : null;
     const report = runHealthChecks({
       listings: overview.listings.rows,
       bookings: overview.bookings.rows,
@@ -67,6 +71,33 @@ export const healthSummary = unstable_cache(
         ok: pushRate === null || pushRate >= 90,
         tone: pushRate === null || pushRate >= 90 ? 'green' : 'amber',
         value: pushRate === null ? 'no sends' : `${pushRate}%`,
+      },
+      {
+        id: 'push_v2_rate',
+        title: 'Push delivery rate, 24 h',
+        ok: !v2?.dispatcher_on || v2.delivery_rate_24h === null || v2.delivery_rate_24h >= 95,
+        tone: !v2?.dispatcher_on || v2.delivery_rate_24h === null || v2.delivery_rate_24h >= 95 ? 'green' : v2.delivery_rate_24h < 80 ? 'red' : 'amber',
+        value: !v2 ? 'unknown' : !v2.dispatcher_on ? 'push v2 off' : v2.delivery_rate_24h === null ? 'no sends' : `${v2.delivery_rate_24h}% of ${v2.deliveries_24h}`,
+        href: '/notifications',
+        fix: 'Open Insights > Notifications for the error codes.',
+      },
+      {
+        id: 'push_v2_silent_devices',
+        title: 'Devices with no successful delivery in 7 days',
+        ok: !v2?.dispatcher_on || (v2.devices_no_success_7d ?? 0) === 0,
+        tone: !v2?.dispatcher_on || (v2.devices_no_success_7d ?? 0) === 0 ? 'green' : 'amber',
+        value: v2?.dispatcher_on && v2.devices_no_success_7d ? `${v2.devices_no_success_7d}` : '0',
+        href: '/notifications',
+        fix: 'Look the person up in Notifications; usually a battery saver or notifications turned off.',
+      },
+      {
+        id: 'push_v2_dispatcher',
+        title: 'Dispatcher last run',
+        ok: !v2?.dispatcher_on || (runAgeMin !== null && runAgeMin <= 10),
+        tone: !v2?.dispatcher_on || (runAgeMin !== null && runAgeMin <= 10) ? 'green' : 'red',
+        value: !v2?.dispatcher_on ? 'push v2 off' : runAgeMin === null ? 'never' : `${runAgeMin} min ago`,
+        href: '/notifications',
+        fix: 'The push-dispatcher function is not running: check it is deployed and FCM_SERVICE_ACCOUNT is set.',
       },
       {
         id: 'webhook',

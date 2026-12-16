@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  Bell,
   Activity,
   Building,
   Calendar,
@@ -65,6 +66,7 @@ const SECTIONS: { title: string; items: Item[] }[] = [
     items: [
       { key: 'growth', label: 'Growth', href: '/growth', icon: TrendingUp },
       { key: 'health', label: 'System health', href: '/health', icon: Activity, dot: true },
+      { key: 'notifications', label: 'Notifications', href: '/notifications', icon: Bell },
       { key: 'settings', label: 'Settings', href: '/settings', icon: SlidersHorizontal },
       { key: 'audit', label: 'Audit log', href: '/audit', icon: List },
     ],
