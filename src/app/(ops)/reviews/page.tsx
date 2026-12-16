@@ -11,6 +11,8 @@ import { audit } from '@/lib/ops/data';
 import { age } from '@/lib/ops/format';
 import { sb } from '@/lib/supabase';
 
+import { SpacerReviews } from './spacer-reviews';
+
 export const dynamic = 'force-dynamic';
 
 type Review = {
@@ -35,10 +37,29 @@ const TABS = [
   ['removed', 'Removed', 'status=eq.removed'],
 ] as const;
 
+/** Spacer ratings (16 Dec 2026): tenants rate the Spacer on rentals and commercial. */
+const SPACER_TABS = [
+  ['spacer', 'Spacer reviews: reported'],
+  ['spacer_all', 'Spacer reviews: all'],
+] as const;
+
 /** Reviews & reports (panel spec §4.8): the same list + drawer pattern. */
 export default async function ReviewsPage({ searchParams }: { searchParams: Promise<{ tab?: string; open?: string; done?: string; error?: string }> }) {
   await requireOps('/reviews', ['verifier', 'support']);
   const params = await searchParams;
+  const tabItems = [...TABS.map(([k, l]) => ({ k, l })), ...SPACER_TABS.map(([k, l]) => ({ k, l }))];
+  if (params.tab === 'spacer' || params.tab === 'spacer_all') {
+    const spacerTab = params.tab;
+    return (
+      <>
+        <PageHeader crumb="Marketplace" title="Reviews" />
+        <div className="px-4 pt-5 md:px-7">
+          <Tabs label="Filter" items={tabItems.map(({ k, l }) => ({ href: `/reviews?tab=${k}`, label: l, active: spacerTab === k }))} />
+        </div>
+        <SpacerReviews tab={spacerTab} openId={params.open} done={params.done} error={params.error} />
+      </>
+    );
+  }
   const tab = TABS.some(([k]) => k === params.tab) ? params.tab! : 'published';
   const filter = TABS.find(([k]) => k === tab)![2];
   const select = 'select=id,rating,body,private_note,tags,status,spacer_reply,created_at,published_at,listing_id,listings(title),author:profiles!reviews_author_id_fkey(full_name)';
@@ -67,7 +88,7 @@ export default async function ReviewsPage({ searchParams }: { searchParams: Prom
         </Link>
       </PageHeader>
       <div className="flex flex-col gap-3.5 px-4 py-5 md:px-7">
-        <Tabs label="Filter" items={TABS.map(([k, l]) => ({ href: `/reviews?tab=${k}`, label: l, active: tab === k }))} />
+        <Tabs label="Filter" items={tabItems.map(({ k, l }) => ({ href: `/reviews?tab=${k}`, label: l, active: tab === k }))} />
         {params.done ? <p className="m-0 rounded-[8px] bg-green-soft px-3 py-2 text-green-light">Saved and written to the audit log.</p> : null}
         {params.error ? <p role="alert" className="m-0 rounded-[8px] bg-red-soft px-3 py-2 text-red">{params.error}</p> : null}
         <DataTable

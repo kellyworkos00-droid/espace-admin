@@ -107,6 +107,7 @@ export src/lib/idv.ts CHECKLIST
 - **Rules:**
   - Every moderation decision records a reason code from `REASON_CODES` ("other" needs a note) in `moderation_decisions`.
   - The AI photo score only flags photos for a human; it never decides.
+  - **Spacer reviews** (16 Dec 2026, `src/app/(ops)/reviews/spacer-reviews.tsx`): tabs "Spacer reviews: reported / all"; Keep / Hide / Remove needs a reason and goes through `ops_moderate_spacer_review` (audit-logged). People drawer shows the Spacer block (`src/components/ops/spacer-panel.tsx`, `ops_spacer_detail`) with the count correction (`ops_correct_spacer_count`, reason + audit) and booking fault codes (`ops_set_booking_fault`). These RPCs are protected in the app repo, SYSTEMS 10b.
 
 ```contract
 export src/lib/moderation.ts REASON_CODES

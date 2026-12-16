@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 
 import { DataTable, SearchForm } from '@/components/ops/data-table';
 import { Drawer } from '@/components/ops/drawer';
+import { SpacerPanel, type SpacerDetail } from '@/components/ops/spacer-panel';
 import { PageHeader } from '@/components/ops/frame';
 import { Card, MoneyRow, Pill, Tabs, btn } from '@/components/ops/ui';
 import { actorOf, opsFor, requireOps } from '@/lib/ops/auth';
@@ -62,6 +63,8 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
         sb<{ status: string; decided_at: string | null; reject_reason_code: string | null }>('id_verifications', { query: `select=status,decided_at,reject_reason_code&user_id=eq.${open.id}&order=created_at.desc&limit=3` }),
       ])
     : [null, null, null, null];
+  // Spacer ratings: the reputation block for anyone with a listing.
+  const spacer = open && (listings?.total ?? 0) > 0 ? await rpc<SpacerDetail>('ops_spacer_detail', { p_spacer: open.id }) : null;
   const base = (extra = '') => `/people?tab=${tab}${q ? `&q=${encodeURIComponent(q)}` : ''}${page ? `&page=${page}` : ''}${extra}`;
 
   async function markInternal(formData: FormData) {
@@ -73,6 +76,34 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
     if (!reason) redirect(`/people?open=${id}`);
     await sb('profiles', { query: `id=eq.${encodeURIComponent(id)}`, method: 'PATCH', body: { is_internal: value } });
     await audit(actorOf(ops), value ? 'person_marked_internal' : 'person_unmarked_internal', { profile: id, reason });
+    revalidatePath('/people');
+    redirect(`/people?open=${id}`);
+  }
+
+  async function correctCount(formData: FormData) {
+    'use server';
+    const ops = await opsFor(['support', 'finance']);
+    const id = String(formData.get('id') ?? '');
+    const kind = String(formData.get('kind') ?? '');
+    const delta = Math.trunc(Number(formData.get('delta') ?? 0));
+    const reason = String(formData.get('reason') ?? '').trim();
+    if (!['move_ins', 'stays_hosted'].includes(kind) || !delta || reason.length < 5) redirect(`/people?open=${id}`);
+    // ops_correct_spacer_count writes the correction and the admin_audit_log row itself.
+    await rpc('ops_correct_spacer_count', { p_spacer: id, p_kind: kind, p_delta: delta, p_reason: reason, p_actor: actorOf(ops) });
+    revalidatePath('/people');
+    redirect(`/people?open=${id}`);
+  }
+
+  async function setFault(formData: FormData) {
+    'use server';
+    const ops = await opsFor(['support', 'finance']);
+    const id = String(formData.get('id') ?? '');
+    const booking = String(formData.get('booking') ?? '').trim();
+    const code = String(formData.get('code') ?? '');
+    const reason = String(formData.get('reason') ?? '').trim();
+    if (!/^[0-9a-f-]{36}$/i.test(booking) || !['spacer_fault', 'landlord_withdrew', 'tenant_fault', 'no_fault'].includes(code) || reason.length < 3) redirect(`/people?open=${id}`);
+    // ops_set_booking_fault writes booking_faults and the admin_audit_log row.
+    await rpc('ops_set_booking_fault', { p_booking: booking, p_code: code, p_reason: reason, p_actor: actorOf(ops) });
     revalidatePath('/people');
     redirect(`/people?open=${id}`);
   }
@@ -134,6 +165,7 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
               </span>
             ))}
           </Card>
+          {spacer?.data ? <SpacerPanel detail={spacer.data} spacerId={open.id} correct={correctCount} setFault={setFault} /> : null}
           <form action={markInternal} className="flex flex-col gap-2">
             <input type="hidden" name="id" value={open.id} />
             <input type="hidden" name="value" value={open.is_internal ? 'false' : 'true'} />
