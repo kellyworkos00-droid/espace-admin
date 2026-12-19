@@ -14,7 +14,8 @@ import { sb } from '@/lib/supabase';
 
 export const dynamic = 'force-dynamic';
 
-type Ticket = { id: string; profile_id: string | null; contact_phone: string | null; contact_email: string | null; issues: string[] | null; description: string | null; screenshot_paths: string[] | null; app_version: string | null; platform: string | null; status: string; admin_note: string | null; created_at: string; resolved_at: string | null; profiles?: { full_name: string | null; email: string | null } | null };
+type Ticket = { id: string; ticket_no: number | null; booking_id: string | null; updated_at: string | null; profile_id: string | null; contact_phone: string | null; contact_email: string | null; issues: string[] | null; description: string | null; screenshot_paths: string[] | null; app_version: string | null; platform: string | null; status: string; admin_note: string | null; created_at: string; resolved_at: string | null; profiles?: { full_name: string | null; email: string | null } | null };
+type ThreadMessage = { id: string; author: 'user' | 'team'; body: string; created_at: string };
 type Deletion = { id: string; requested_email: string | null; reason: string | null; status: string; requested_at: string };
 
 const TABS = [
@@ -36,6 +37,20 @@ export default async function SupportPage({ searchParams }: { searchParams: Prom
   ]);
   const open = params.open ? tickets.rows.find((t) => t.id === params.open) : null;
   const shots = open?.screenshot_paths?.length ? [...(await signedUrls('support-screenshots', open.screenshot_paths, 300)).values()] : [];
+  // The thread (19 Dec 2026): what the person wrote, then replies both ways. The person sees "team" replies in the app.
+  const thread = open ? (await sb<ThreadMessage>('support_ticket_messages', { query: `select=id,author,body,created_at&ticket_id=eq.${open.id}&order=created_at.asc` })).rows : [];
+
+  async function sendReply(formData: FormData) {
+    'use server';
+    const ops = await opsFor(['support']);
+    const id = String(formData.get('id') ?? '');
+    const body = String(formData.get('reply') ?? '').trim();
+    if (!id || !body) redirect(`/support?tab=${tab}&open=${id}`);
+    await sb('support_ticket_messages', { method: 'POST', body: { ticket_id: id, author: 'team', body: body.slice(0, 4000) } });
+    await audit(actorOf(ops), 'support_ticket_reply', { ticket: id });
+    revalidatePath('/support');
+    redirect(`/support?tab=${tab}&open=${id}&done=1`);
+  }
 
   async function setStatus(formData: FormData) {
     'use server';
@@ -92,6 +107,7 @@ export default async function SupportPage({ searchParams }: { searchParams: Prom
             rowHref={(t) => `/support?tab=${tab}&open=${t.id}${q ? `&q=${encodeURIComponent(q)}` : ''}`}
             empty={tab === 'open' ? 'Inbox zero. Nice work.' : 'Nothing here.'}
             columns={[
+              { key: 'no', label: '#', width: '80px', render: (t) => (t.ticket_no ? `E-${t.ticket_no}` : '—') },
               { key: 'who', label: 'From', width: '1.2fr', render: (t) => t.profiles?.full_name ?? t.contact_email ?? t.contact_phone ?? 'Someone' },
               { key: 'topic', label: 'Topic', width: '1.2fr', render: (t) => (t.issues ?? []).join(', ').replace(/_/g, ' ') || 'Other' },
               { key: 'what', label: 'Message', width: '2fr', render: (t) => <span className="text-muted">{t.description ?? ''}</span> },
@@ -105,7 +121,7 @@ export default async function SupportPage({ searchParams }: { searchParams: Prom
         )}
       </div>
       {open ? (
-        <Drawer title="Support ticket" closeHref={`/support?tab=${tab}`}>
+        <Drawer title={open.ticket_no ? `Ticket #E-${open.ticket_no}` : 'Support ticket'} closeHref={`/support?tab=${tab}`}>
           <div className="flex flex-col gap-1 text-muted">
             <span className="text-text">{open.profiles?.full_name ?? 'Someone'}</span>
             <span>{[open.contact_email ?? open.profiles?.email, open.contact_phone].filter(Boolean).join(' · ')}</span>
@@ -114,6 +130,26 @@ export default async function SupportPage({ searchParams }: { searchParams: Prom
             </span>
           </div>
           <Card className="p-3.5 leading-normal">{open.description ?? 'No message.'}</Card>
+          {open.booking_id ? (
+            <Link href={`/bookings?open=${open.booking_id}`} className="text-green-light no-underline hover:underline">
+              About booking {open.booking_id.slice(0, 8)} →
+            </Link>
+          ) : null}
+          {thread.map((m) => (
+            <Card key={m.id} className={`p-3.5 leading-normal ${m.author === 'team' ? 'bg-green-soft' : ''}`}>
+              <span className="block text-[12px] text-muted">
+                {m.author === 'team' ? 'E-Space support (they see this)' : 'Them'} · {age(m.created_at)} ago
+              </span>
+              {m.body}
+            </Card>
+          ))}
+          <form action={sendReply} className="flex flex-col gap-2">
+            <input type="hidden" name="id" value={open.id} />
+            <textarea name="reply" placeholder="Reply to them (they see this in the app and get a notification)" className={btn.input + ' min-h-20'} />
+            <button type="submit" className={btn.primary}>
+              Send reply
+            </button>
+          </form>
           {shots.length ? (
             <div className="grid grid-cols-3 gap-2">
               {shots.map((s) => (
@@ -129,7 +165,7 @@ export default async function SupportPage({ searchParams }: { searchParams: Prom
           ) : null}
           <form action={setStatus} className="flex flex-col gap-2">
             <input type="hidden" name="id" value={open.id} />
-            <textarea name="note" defaultValue={open.admin_note ?? ''} placeholder="Note (what you did)" className={btn.input + ' min-h-20'} />
+            <textarea name="note" defaultValue={open.admin_note ?? ''} placeholder="Internal note (what you did) — they never see this" className={btn.input + ' min-h-20'} />
             <div className="flex flex-wrap gap-2">
               <button type="submit" name="status" value="in_progress" className={btn.secondary}>
                 In progress
