@@ -116,6 +116,13 @@ export type ProfileRow = {
   profile_image_uri?: string | null;
   is_internal?: boolean | null;
   id_status?: string | null;
+  /**
+   * The single source of truth (app repo migration 202612201000): none | pending |
+   * approved | rejected, set by the database from the reviewer's decision. The app
+   * cannot write it. verified / id_status / kyc_status are kept in step with it.
+   */
+  verification_status?: string | null;
+  verified_at?: string | null;
 };
 
 export type VerificationRow = {

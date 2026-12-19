@@ -362,7 +362,9 @@ export function runHealthChecks(input: HealthInput): HealthReport {
   );
 
   // Verification now gates the first WITHDRAWAL, not listing (ID spec §5).
-  const isVerified = (row: ProfileRow | undefined) => row?.id_status === 'verified' || row?.verified === true;
+  // The single source (profiles.verification_status). Never `verified === true` on its own:
+  // that flag used to be writable by the app, so it could not be trusted.
+  const isVerified = (row: ProfileRow | undefined) => row?.verification_status === 'approved';
 
   checks.push({
     id: 'withdrawal-by-unverified',
