@@ -23,6 +23,7 @@ const PAGES = [
   ['System health', '/health'],
   ['Notifications', '/notifications'],
   ['Settings', '/settings'],
+  ['Matatu stages', '/stages'],
   ['Audit log', '/audit'],
 ] as const;
 

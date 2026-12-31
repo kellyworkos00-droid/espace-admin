@@ -22,6 +22,7 @@ import {
   Wallet,
   X,
   type LucideIcon,
+  MapPin,
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -59,6 +60,7 @@ const SECTIONS: { title: string; items: Item[] }[] = [
       { key: 'listings', label: 'Listings', href: '/listings', icon: Building },
       { key: 'people', label: 'People', href: '/people', icon: Users },
       { key: 'reviews', label: 'Reviews', href: '/reviews', icon: Star },
+      { key: 'stages', label: 'Matatu stages', href: '/stages', icon: MapPin },
     ],
   },
   {
