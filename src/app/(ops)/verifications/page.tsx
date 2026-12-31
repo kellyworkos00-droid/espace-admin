@@ -1,10 +1,13 @@
+import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 
 import { ErrorNote } from '@/components/ops/ui';
 import { VerificationRoom } from '@/components/ops/verification-room';
-import { actorOf, requireOps } from '@/lib/ops/auth';
+import { VerificationStuck } from '@/components/ops/verification-stuck';
+import { actorOf, opsFor, requireOps } from '@/lib/ops/auth';
 import { opsVerificationDetail, opsVerificationOcr, opsVerificationQueue } from '@/lib/ops/data';
 import { signIdImages } from '@/lib/ops/verify';
+import type { StuckRow } from '@/lib/ops/verification-status';
 import { rpc } from '@/lib/supabase';
 
 export const dynamic = 'force-dynamic';
@@ -18,9 +21,42 @@ type Tab = keyof typeof TABS;
  * signed URLs, each view logged; typed vs read-from-ID; checklist-gated
  * Approve; one-tap reject reasons; auto-advance with a 10 s Undo.
  */
-export default async function VerificationsPage({ searchParams }: { searchParams: Promise<{ tab?: string; id?: string; next?: string }> }) {
+export default async function VerificationsPage({ searchParams }: { searchParams: Promise<{ tab?: string; id?: string; next?: string; done?: string }> }) {
   const ops = await requireOps('/verifications', ['verifier']);
   const params = await searchParams;
+  // Stuck (31 Dec 2026): the daily safety check's results, live.
+  const stuck = await rpc<StuckRow[]>('idv_stuck', {});
+  const stuckRows = stuck.data ?? [];
+
+  if (params.tab === 'stuck') {
+    const counts = (await opsVerificationQueue('submitted')).data?.counts ?? { submitted: 0, verified: 0, rejected: 0 };
+    async function askResubmit(form: FormData) {
+      'use server';
+      const who = await opsFor(['verifier']);
+      const user = String(form.get('user') ?? '');
+      const reason = String(form.get('reason') ?? '').trim();
+      if (!user || reason.length < 3) redirect('/verifications?tab=stuck');
+      const r = await rpc('admin_ask_resubmit', { p_user: user, p_reason: reason, p_actor: actorOf(who) });
+      revalidatePath('/verifications');
+      redirect(`/verifications?tab=stuck&done=${encodeURIComponent(r.error ? 'Could not: ' + r.error : 'Asked to resubmit. They were told, and they are back to Not started.')}`);
+    }
+    return (
+      <VerificationStuck
+        rows={stuckRows}
+        error={stuck.error}
+        tabs={[
+          { key: 'waiting', label: 'Waiting', n: counts.submitted },
+          { key: 'stuck', label: 'Stuck', n: stuckRows.length },
+          { key: 'approved', label: 'Verified', n: counts.verified },
+          { key: 'rejected', label: 'Not approved', n: counts.rejected },
+        ]}
+        canDecide={ops.role === 'owner' || ops.role === 'verifier'}
+        askResubmit={askResubmit}
+        done={params.done}
+      />
+    );
+  }
+
   const tab: Tab = (params.tab as Tab) in TABS ? (params.tab as Tab) : 'waiting';
   const queue = await opsVerificationQueue(TABS[tab]);
   const rows = queue.data?.rows ?? [];
@@ -50,6 +86,7 @@ export default async function VerificationsPage({ searchParams }: { searchParams
         images={images}
         ocr={ocr}
         rewardsWaiting={Number(rewards?.data ?? 0)}
+        stuckCount={stuck.error ? null : stuckRows.length}
         canDecide={ops.role === 'owner' || ops.role === 'verifier'}
       />
     </>

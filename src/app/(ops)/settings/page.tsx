@@ -10,6 +10,7 @@ import { audit, opsFeeRulesV2, type FeeRuleV2 } from '@/lib/ops/data';
 import { vapidPublicKey } from '@/lib/ops/push';
 import { age, clock } from '@/lib/ops/format';
 import type { OpsRole } from '@/lib/ops/session';
+import { readReviewTime } from '@/lib/ops/verification-status';
 import { rpc, sb } from '@/lib/supabase';
 
 export const dynamic = 'force-dynamic';
@@ -127,6 +128,19 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   }
 
   /** Fees: never edited in place. A change is a NEW rule that starts in the future (owner, code, reason, audit). */
+  /** The ID review time the app promises ("Usually within {time}"). One value: app_config.idv_review_time. */
+  async function saveReviewTime(formData: FormData) {
+    'use server';
+    const o = await guard(formData);
+    const read = readReviewTime(String(formData.get('review_time') ?? ''));
+    if (!read.ok) redirect(backTo(formData, undefined, read.error));
+    const r = await sb('app_config', { query: 'on_conflict=key', method: 'POST', body: { key: 'idv_review_time', value: read.value } });
+    if (r.error) redirect(backTo(formData, undefined, r.error));
+    await audit(actorOf(o), 'idv_review_time_set', { value: read.value });
+    revalidatePath('/settings');
+    redirect(backTo(formData, `The app now says "Usually within ${read.value}".`));
+  }
+
   async function scheduleFeeRule(formData: FormData) {
     'use server';
     const o = await guard(formData);
@@ -313,6 +327,24 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
 
         {tab === 'flags' ? (
           <Card className="flex flex-col gap-2 p-4">
+            <CardTitle>ID review time</CardTitle>
+            <form action={saveReviewTime} className="flex flex-wrap items-center gap-2 border-b border-raised pb-3">
+              <input type="hidden" name="tab" value="flags" />
+              <span className="text-muted">The app says “Usually within</span>
+              <input
+                name="review_time"
+                required
+                maxLength={30}
+                defaultValue={String((config.rows.find((c) => c.key === 'idv_review_time')?.value as string | undefined) ?? '24 hours')}
+                aria-label="ID review time"
+                className={btn.input + ' w-[140px]'}
+              />
+              <span className="text-muted">”</span>
+              {codeInput}
+              <button type="submit" className={btn.primary}>
+                Save
+              </button>
+            </form>
             <CardTitle>Feature flags and kill switches (app_config)</CardTitle>
             {config.rows.map((c) => (
               <div key={c.key} className="num flex justify-between gap-3 border-b border-raised py-1.5">

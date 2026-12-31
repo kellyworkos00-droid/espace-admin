@@ -99,6 +99,7 @@ export function VerificationRoom({
   ocr = null,
   rewardsWaiting,
   canDecide,
+  stuckCount = null,
 }: {
   tab: 'waiting' | 'approved' | 'rejected';
   counts: VerificationQueue['counts'];
@@ -110,6 +111,8 @@ export function VerificationRoom({
   ocr?: VerificationOcr | null;
   rewardsWaiting: number;
   canDecide: boolean;
+  /** Verifications > Stuck: how many the safety check found (null when it could not run). */
+  stuckCount?: number | null;
 }) {
   const router = useRouter();
   const [images, setImages] = useState(initialImages);
@@ -282,11 +285,13 @@ export function VerificationRoom({
     [`${quality.faces ?? 1} face on ID`, quality.faces === undefined ? undefined : quality.faces === 1],
   ].filter(([, v]) => v !== undefined) as [string, boolean][];
   const blink = selfies.length === 2 && selfies.every((s) => s.url);
+  // The console's words for the one status (31 Dec 2026); Stuck is the safety check.
   const tabs = [
-    { key: 'waiting', label: 'Waiting', n: counts.submitted },
-    { key: 'approved', label: 'Approved', n: counts.verified },
-    { key: 'rejected', label: 'Rejected', n: counts.rejected },
-  ] as const;
+    { key: 'waiting', label: 'Waiting', n: counts.submitted as number | null },
+    { key: 'stuck', label: 'Stuck', n: stuckCount ?? null },
+    { key: 'approved', label: 'Verified', n: counts.verified as number | null },
+    { key: 'rejected', label: 'Not approved', n: counts.rejected as number | null },
+  ];
 
   const reasonMsg = REJECTS.find((r) => r.code === reason)?.message;
 
@@ -304,7 +309,7 @@ export function VerificationRoom({
                 aria-current={tab === t.key ? 'page' : undefined}
                 className={`rounded-[6px] px-2.5 py-[5px] no-underline ${tab === t.key ? 'bg-text text-black' : 'text-muted hover:bg-raised hover:text-text'}`}
               >
-                {t.label} <span className="num">{t.n}</span>
+                {t.label} {t.n == null ? null : <span className="num">{t.n}</span>}
               </Link>
             ))}
           </nav>

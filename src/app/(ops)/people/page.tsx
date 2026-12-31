@@ -9,6 +9,7 @@ import { Card, MoneyRow, Pill, Tabs, btn } from '@/components/ops/ui';
 import { actorOf, opsFor, requireOps } from '@/lib/ops/auth';
 import { audit } from '@/lib/ops/data';
 import { age, kes, roleLabel } from '@/lib/ops/format';
+import { verificationLabel, verificationTone } from '@/lib/ops/verification-status';
 import { rpc, sb } from '@/lib/supabase';
 
 export const dynamic = 'force-dynamic';
@@ -23,6 +24,8 @@ type Person = {
   host_type: string | null;
   id_status: string | null;
   kyc_status: string | null;
+  /** The one status (none | pending | approved | rejected), shown with the console's words. */
+  verification_status: string | null;
   is_internal: boolean | null;
   payout_phone: string | null;
   payout_name: string | null;
@@ -34,11 +37,11 @@ type Person = {
 const TABS = [
   ['all', 'Everyone', ''],
   ['spacers', 'Spacers', 'or=(spacer_kind.not.is.null,role.eq.lister)'],
-  ['unverified', 'Spacers, ID not verified', 'spacer_kind=not.is.null&id_status=neq.verified'],
+  ['unverified', 'Spacers, ID not verified', 'spacer_kind=not.is.null&verification_status=neq.approved'],
   ['internal', 'Internal', 'is_internal=is.true'],
 ] as const;
 const PAGE = 30;
-const SELECT = 'select=id,full_name,email,phone,role,spacer_kind,host_type,id_status,kyc_status,is_internal,payout_phone,payout_name,payout_updated_at,created_at,deleted_at';
+const SELECT = 'select=id,full_name,email,phone,role,spacer_kind,host_type,id_status,kyc_status,verification_status,is_internal,payout_phone,payout_name,payout_updated_at,created_at,deleted_at';
 
 const mask = (p: string | null) => (p && p.length > 6 ? `${p.slice(0, 4)} ••• ${p.slice(-3)}` : (p ?? '—'));
 
@@ -129,7 +132,7 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
             { key: 'name', label: 'Name', width: '1.3fr', render: (r) => r.full_name ?? '—' },
             { key: 'email', label: 'Email', width: '1.4fr', render: (r) => <span className="text-muted">{r.email ?? '—'}</span> },
             { key: 'role', label: 'Role', width: '130px', render: (r) => roleLabel(r.spacer_kind ?? r.host_type ?? r.role) },
-            { key: 'id', label: 'ID', width: '120px', render: (r) => <Pill tone={r.id_status === 'verified' ? 'green' : r.id_status === 'submitted' ? 'amber' : 'grey'}>{(r.id_status ?? 'not_submitted').replace('_', ' ')}</Pill> },
+            { key: 'id', label: 'ID', width: '120px', render: (r) => <Pill tone={verificationTone(r.verification_status)}>{verificationLabel(r.verification_status)}</Pill> },
             { key: 'joined', label: 'Joined', width: '80px', render: (r) => `${age(r.created_at)}` },
           ]}
         />
@@ -138,7 +141,7 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
         <Drawer title={open.full_name ?? 'Person'} closeHref={base()}>
           <div className="flex flex-wrap gap-1.5">
             <Pill tone="ink">{roleLabel(open.spacer_kind ?? open.host_type ?? open.role)}</Pill>
-            <Pill tone={open.id_status === 'verified' ? 'green' : 'amber'}>ID {open.id_status === 'verified' ? 'verified' : (open.id_status ?? 'not submitted').replace('_', ' ')}</Pill>
+            <Pill tone={verificationTone(open.verification_status)}>ID: {verificationLabel(open.verification_status)}</Pill>
             {open.is_internal ? <Pill tone="grey">Internal</Pill> : null}
           </div>
           <Card className="num flex flex-col gap-2 p-3.5">

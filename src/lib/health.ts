@@ -1,6 +1,7 @@
 import 'server-only';
 
 import type { BookingRow, ListingRow, PaymentRow, PayoutRow, ProfileRow } from './queries';
+import type { StuckRow } from './ops/verification-status';
 
 /**
  * Standing integrity checks over the platform's money and ownership records.
@@ -100,6 +101,8 @@ export type HealthInput = {
   payments: PaymentRow[];
   payouts: PayoutRow[];
   profiles: ProfileRow[];
+  /** idv_stuck() (31 Dec 2026). Optional: older callers pass nothing and these checks pass. */
+  stuck?: StuckRow[];
 };
 
 export function runHealthChecks(input: HealthInput): HealthReport {
@@ -407,6 +410,28 @@ export function runHealthChecks(input: HealthInput): HealthReport {
       })
       .filter((x) => x.aged)
       .map((x) => ({ id: x.row.id, label: x.row.full_name || x.row.email || x.row.id.slice(0, 8), meta: `${x.homes} home(s), over 30 days` })),
+  });
+
+  /* ---- ID checks nobody can see (31 Dec 2026) --------------------------- */
+
+  const stuck = input.stuck ?? [];
+  checks.push({
+    id: 'idv-pending-no-queue',
+    title: 'Pending with no submission in the queue',
+    severity: 'high',
+    detail: 'These people see "ID under review" but there is nothing in the review queue, so nobody will ever check it and they cannot be paid.',
+    fix: 'Open Verifications > Stuck and choose Ask to resubmit. They are told, and can send it again.',
+    href: '/verifications?tab=stuck',
+    items: stuck.filter((r) => r.kind === 'no_queue_item').map((r) => ({ id: r.user_id, label: r.name || r.user_id.slice(0, 8), meta: r.detail })),
+  });
+  checks.push({
+    id: 'idv-missing-photos',
+    title: 'Submission missing photos',
+    severity: 'high',
+    detail: 'An ID submission is waiting, but its ID front, back or selfie is not in storage, so it cannot be reviewed.',
+    fix: 'Open Verifications > Stuck and choose Ask to resubmit.',
+    href: '/verifications?tab=stuck',
+    items: stuck.filter((r) => r.kind === 'missing_files').map((r) => ({ id: r.verification_id ?? r.user_id, label: r.name || r.user_id.slice(0, 8), meta: r.detail })),
   });
 
   const failing = checks

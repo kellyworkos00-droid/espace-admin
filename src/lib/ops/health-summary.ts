@@ -5,6 +5,7 @@ import { unstable_cache } from 'next/cache';
 import { runHealthChecks, type HealthCheck } from '@/lib/health';
 import { getOverview } from '@/lib/queries';
 import { rpc, sb } from '@/lib/supabase';
+import type { StuckRow } from '@/lib/ops/verification-status';
 
 export type HealthLine = { id: string; title: string; ok: boolean; tone: 'green' | 'amber' | 'red'; value?: string; href?: string; fix?: string; severity?: string; affected?: number };
 export type HealthSummary = { total: number; passing: number; tone: 'green' | 'amber' | 'red'; lines: HealthLine[]; failing: HealthCheck[] };
@@ -16,13 +17,14 @@ export type HealthSummary = { total: number; passing: number; tone: 'green' | 'a
  */
 export const healthSummary = unstable_cache(
   async (): Promise<HealthSummary> => {
-    const [overview, money, unbalanced, lastWebhook, push, pushV2] = await Promise.all([
+    const [overview, money, unbalanced, lastWebhook, push, pushV2, stuck] = await Promise.all([
       getOverview(),
       rpc<{ problem: string; ref: string; detail: string }[]>('money_health', {}),
       sb<{ transaction_id: string }>('ledger_entries', { query: 'select=transaction_id&limit=1' }),
       sb<{ received_at: string }>('payment_events', { query: 'select=received_at&order=received_at.desc&limit=1' }),
       sb<{ status: string }>('push_outbox', { query: 'select=status&created_at=gte.' + new Date(Date.now() - 7 * 86400000).toISOString() + '&limit=1000' }),
       rpc<{ dispatcher_on: boolean; delivery_rate_24h: number | null; deliveries_24h: number; devices_no_success_7d: number; dispatcher_last_run: string | null }>('push_v2_health', {}),
+      rpc<StuckRow[]>('idv_stuck', {}),
     ]);
     // Push v2 (spec: delivery rate 24 h >= 95%, devices with no delivery in 7 days, dispatcher last run).
     const v2 = pushV2.data;
@@ -33,6 +35,7 @@ export const healthSummary = unstable_cache(
       payments: overview.payments.rows,
       payouts: overview.payouts.rows,
       profiles: overview.profiles.rows,
+      stuck: stuck.data ?? [],
     });
     void unbalanced;
     const moneyProblems = money.data ?? [];
